@@ -1,0 +1,63 @@
+Epoch 1/300
+  Train Loss: 1.3931
+  Val Loss: 1.4374
+  Val Dice: 0.0194
+  Best Dice: 0.0194 (Epoch 1)
+  LR: 0.000010
+  Epoch time: 4m 56s
+  ETA: 24h 35m 52s
+
+Epoch 1: 100%|██████████| 648/648 [02:42<00:00,  3.98it/s, loss=1.0775, lr=0.000010]^[[B^[[B^[[B^[[B^[[B^[[B
+
+Epoch 2/300
+  Train Loss: 1.0775
+  Val Loss: 0.8820
+  Val Dice: 0.2774
+  Best Dice: 0.2774 (Epoch 2)
+  LR: 0.000020
+  Epoch time: 3m 38s
+  ETA: 21h 18m 32s
+
+Epoch 2: 100%|██████████| 648/648 [02:42<00:00,  3.99it/s, loss=0.8396, lr=0.000020]
+                                                                          ^[[B^[[B^[[B^[[B
+Epoch 3/300
+  Train Loss: 0.8396
+  Val Loss: 0.7149
+  Val Dice: 0.4199
+  Best Dice: 0.4199 (Epoch 3)
+  LR: 0.000030
+  Epoch time: 3m 36s
+  ETA: 20h 7m 24s
+
+Epoch 3: 100%|██████████| 648/648 [02:40<00:00,  4.03it/s, loss=0.7043, lr=0.000030]
+
+Epoch 4/300
+  Train Loss: 0.7043
+  Val Loss: 0.6337
+  Val Dice: 0.4503
+  Best Dice: 0.4503 (Epoch 4)
+  LR: 0.000040
+  Epoch time: 3m 36s
+  ETA: 19h 29m 31s
+
+Epoch 4: 100%|██████████| 648/648 [02:41<00:00,  4.01it/s, loss=0.5939, lr=0.000040]
+
+Epoch 5/300
+  Train Loss: 0.5939
+  Val Loss: 0.5500
+  Val Dice: 0.4583
+  Best Dice: 0.4583 (Epoch 5)
+  LR: 0.000050
+  Epoch time: 3m 36s
+  ETA: 19h 5m 34s
+
+Epoch 5: 100%|██████████| 648/648 [02:40<00:00,  4.04it/s, loss=0.5211, lr=0.000050]
+
+Epoch 6/300
+  Train Loss: 0.5211
+  Val Loss: 0.4889
+  Val Dice: 0.4838
+  Best Dice: 0.4838 (Epoch 6)
+  LR: 0.000060
+  Epoch time: 3m 36s
+  ETA: 18h 48m 23s

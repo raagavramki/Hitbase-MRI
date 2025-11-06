@@ -34,8 +34,9 @@ Assumptions:
 
 import os
 import glob
+import platform
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Optional
 
 import numpy as np
 import pandas as pd
@@ -60,6 +61,125 @@ from monai.transforms import (
     EnsureTyped,
     ConcatItemsd,
 )
+import torch
+
+# ---------------------------------------------------------------------
+# DataLoader Configuration Utilities
+# ---------------------------------------------------------------------
+
+
+def _get_safe_dataloader_config(
+    num_workers: int,
+    pin_memory: Optional[bool] = None,
+    persistent_workers: Optional[bool] = None,
+    prefetch_factor: Optional[int] = None,
+) -> dict:
+    """
+    Determine safe DataLoader configuration based on system capabilities.
+
+    This function addresses common issues with PyTorch DataLoader on different systems:
+    - Pin memory thread crashes on H100/containerized environments
+    - Multiprocessing file descriptor limits
+    - Optimal prefetching for throughput
+
+    Args:
+        num_workers: Number of data loading workers requested
+        pin_memory: If None, auto-detect safe setting; otherwise use specified value
+        persistent_workers: If None, auto-decide based on num_workers; otherwise use specified
+        prefetch_factor: If None, choose optimal default; otherwise use specified
+
+    Returns:
+        Dict with keys: pin_memory, persistent_workers, prefetch_factor, num_workers
+    """
+    has_cuda = torch.cuda.is_available()
+    is_linux = platform.system() == "Linux"
+
+    # Auto-detect pin_memory safety
+    if pin_memory is None:
+        if not has_cuda:
+            # No CUDA, pin_memory is useless
+            pin_memory = False
+        elif num_workers == 0:
+            # Single-threaded loading works fine with pin_memory
+            pin_memory = True
+        else:
+            # Multi-worker + CUDA: try to detect if we're in a risky environment
+            # Common issue: containerized environments, shared filesystems, H100 clusters
+            try:
+                # Test if we can create a small DataLoader with pin_memory
+                # This is a heuristic - if environment variables suggest containerization,
+                # disable pin_memory by default
+                in_container = (
+                    os.path.exists("/.dockerenv")
+                    or os.path.exists("/run/.containerenv")
+                    or os.getenv("KUBERNETES_SERVICE_HOST") is not None
+                    or os.path.exists("/workspace")  # Common in Docker/RunPod environments
+                )
+
+                if in_container or num_workers > 0:
+                    # CRITICAL FIX for H100/containerized environments:
+                    # Always disable pin_memory when using multi-worker DataLoaders
+                    # The file descriptor sharing issue is very common in:
+                    # - Docker containers
+                    # - Kubernetes pods
+                    # - Cloud GPU instances (RunPod, Lambda Labs, etc.)
+                    print(
+                        "[data_handling] Multi-worker DataLoader detected. "
+                        "Disabling pin_memory to avoid 'received 0 items of ancdata' error."
+                    )
+                    pin_memory = False
+                else:
+                    # Enable pin_memory but warn user it can be disabled if issues occur
+                    pin_memory = True
+                    print(
+                        "[data_handling] Enabling pin_memory. "
+                        "If you see 'Pin memory thread exited unexpectedly', "
+                        "disable via pin_memory=False."
+                    )
+            except Exception:
+                # Safe default: disable pin_memory for multi-worker scenarios
+                pin_memory = False
+                print(
+                    "[data_handling] Could not verify pin_memory safety. "
+                    "Disabling to prevent crashes. Override with pin_memory=True if needed."
+                )
+
+    # Auto-configure persistent_workers
+    if persistent_workers is None:
+        # Only use persistent workers if we have multiple workers
+        # This keeps workers alive between epochs (more efficient)
+        persistent_workers = num_workers > 0
+
+    # Auto-configure prefetch_factor
+    if prefetch_factor is None:
+        if num_workers == 0:
+            # No prefetching in single-threaded mode
+            prefetch_factor = None  # PyTorch will ignore this
+        elif num_workers <= 2:
+            # Low worker count: moderate prefetch
+            prefetch_factor = 2
+        else:
+            # Higher worker count: can afford more prefetch for throughput
+            # Balance: more prefetch = more memory, but better GPU utilization
+            prefetch_factor = 4
+
+    # Safety check: ensure num_workers doesn't exceed reasonable bounds
+    max_workers = os.cpu_count() or 4
+    if num_workers > max_workers:
+        print(
+            f"[data_handling] WARNING: num_workers={num_workers} exceeds CPU count "
+            f"({max_workers}). This may cause resource contention."
+        )
+
+    config = {
+        "pin_memory": pin_memory,
+        "persistent_workers": persistent_workers if num_workers > 0 else False,
+        "prefetch_factor": prefetch_factor if num_workers > 0 else None,
+        "num_workers": num_workers,
+    }
+
+    return config
+
 
 # ---------------------------------------------------------------------
 # Indexing utilities
@@ -68,7 +188,7 @@ from monai.transforms import (
 
 def _build_subject_row(
     base_path: str,
-) -> Optional[Dict[str, str]]:
+) -> Optional[dict[str, str]]:
     """
     Given a path like ".../BraTS-GLI-00005-100/BraTS-GLI-00005-100-t1n.nii.gz",
     construct paths for all modalities and seg.
@@ -127,7 +247,7 @@ def index_subjects(
     t1_pattern = os.path.join(data_root, "*", "*-t1n.nii.gz")
     candidates = glob.glob(t1_pattern)
 
-    rows: List[Dict[str, str]] = []
+    rows: list[dict[str, str]] = []
 
     for t1_path in sorted(candidates):
         row = _build_subject_row(t1_path)
@@ -151,11 +271,11 @@ def index_subjects(
 
 
 def prepare_brats_data(
-    data_roots: List[str],
+    data_roots: list[str],
     metadata_path: Optional[str] = None,
     val_split: float = 0.2,
     random_state: int = 42,
-) -> Tuple[pd.DataFrame, pd.DataFrame]:
+) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
     Index multiple BraTS roots and split into train / val.
 
@@ -241,8 +361,8 @@ def _cast_seg(x):
 
 
 def get_base_transforms(
-    spacing: Tuple[float, float, float] = (1.0, 1.0, 1.0),
-    roi_size: Tuple[int, int, int] = (128, 128, 128),
+    spacing: tuple[float, float, float] = (1.0, 1.0, 1.0),
+    roi_size: tuple[int, int, int] = (128, 128, 128),
     mode: str = "train",
     augmented: bool = False,
 ) -> Compose:
@@ -265,7 +385,7 @@ def get_base_transforms(
     has_seg = mode in {"train", "val"}
     all_keys = image_keys + (["seg"] if has_seg else [])
 
-    xforms: List = []
+    xforms: list = []
 
     # Load and basic geometry
     xforms += [
@@ -359,17 +479,20 @@ def get_base_transforms(
 
 
 def create_data_loaders(
-    train_subjects: List[Dict],
-    val_subjects: List[Dict],
+    train_subjects: list[dict],
+    val_subjects: list[dict],
     batch_size: int = 1,
     num_workers: int = 4,
     cache_rate: float = 0.0,
     augmented: bool = False,
-    spacing: Tuple[float, float, float] = (1.0, 1.0, 1.0),
-    roi_size: Tuple[int, int, int] = (128, 128, 128),
-) -> Tuple[DataLoader, DataLoader]:
+    spacing: tuple[float, float, float] = (1.0, 1.0, 1.0),
+    roi_size: tuple[int, int, int] = (128, 128, 128),
+    pin_memory: Optional[bool] = None,
+    persistent_workers: Optional[bool] = None,
+    prefetch_factor: Optional[int] = None,
+) -> tuple[DataLoader, DataLoader]:
     """
-    Create MONAI DataLoaders for training and validation.
+    Create MONAI DataLoaders for training and validation with robust defaults.
 
     Args:
         train_subjects: List[dict] from train_df.to_dict("records")
@@ -380,6 +503,13 @@ def create_data_loaders(
         augmented:      Whether to use advanced augmentations for training.
         spacing:        Target voxel spacing.
         roi_size:       Patch size.
+        pin_memory:     Use pinned memory for faster GPU transfer. If None, auto-detect
+                        safe setting based on environment (recommended). Set False if you
+                        encounter "Pin memory thread exited unexpectedly" errors.
+        persistent_workers: Keep workers alive between epochs. If None, auto-enable when
+                        num_workers > 0 (recommended for efficiency).
+        prefetch_factor: Number of batches to prefetch per worker. If None, auto-select
+                        based on num_workers (2-4 batches, recommended).
 
     Returns:
         (train_loader, val_loader)
@@ -397,7 +527,36 @@ def create_data_loaders(
         augmented=False,
     )
 
+    # Get safe DataLoader configuration
+    loader_config = _get_safe_dataloader_config(
+        num_workers=num_workers,
+        pin_memory=pin_memory,
+        persistent_workers=persistent_workers,
+        prefetch_factor=prefetch_factor,
+    )
+
+    print(
+        f"[data_handling] DataLoader config: "
+        f"num_workers={loader_config['num_workers']}, "
+        f"pin_memory={loader_config['pin_memory']}, "
+        f"persistent_workers={loader_config['persistent_workers']}, "
+        f"prefetch_factor={loader_config['prefetch_factor']}"
+    )
+
+    # Determine whether to use CacheDataset
+    # NOTE: CacheDataset is disabled by default in hardware profiles due to
+    # "Too many open files" issues in containerized environments with multi-workers.
+    # Only enable if explicitly requested AND using single-threaded loading.
     use_cache = cache_rate > 0.0
+
+    if use_cache and num_workers > 0:
+        print(
+            f"[data_handling] WARNING: CacheDataset with cache_rate={cache_rate} is not recommended "
+            f"with num_workers={num_workers} in containerized environments. "
+            f"This can cause 'Too many open files' errors. "
+            f"Using standard Dataset instead for stability."
+        )
+        use_cache = False
 
     if use_cache:
         TrainDatasetCls = CacheDataset
@@ -432,21 +591,31 @@ def create_data_loaders(
             transform=val_transform,
         )
 
-    pin_memory = True  # okay to assume CUDA for your main runs
+    # Build DataLoader kwargs with robust configuration
+    train_loader_kwargs = {
+        "batch_size": batch_size,
+        "shuffle": True,
+        "num_workers": loader_config["num_workers"],
+        "pin_memory": loader_config["pin_memory"],
+    }
 
-    train_loader = DataLoader(
-        train_ds,
-        batch_size=batch_size,
-        shuffle=True,
-        num_workers=num_workers,
-        pin_memory=pin_memory,
-    )
-    val_loader = DataLoader(
-        val_ds,
-        batch_size=1,
-        shuffle=False,
-        num_workers=num_workers,
-        pin_memory=pin_memory,
-    )
+    val_loader_kwargs = {
+        "batch_size": 1,
+        "shuffle": False,
+        "num_workers": loader_config["num_workers"],
+        "pin_memory": loader_config["pin_memory"],
+    }
+
+    # Add persistent_workers and prefetch_factor only if num_workers > 0
+    if loader_config["num_workers"] > 0:
+        train_loader_kwargs["persistent_workers"] = loader_config["persistent_workers"]
+        val_loader_kwargs["persistent_workers"] = loader_config["persistent_workers"]
+
+        if loader_config["prefetch_factor"] is not None:
+            train_loader_kwargs["prefetch_factor"] = loader_config["prefetch_factor"]
+            val_loader_kwargs["prefetch_factor"] = loader_config["prefetch_factor"]
+
+    train_loader = DataLoader(train_ds, **train_loader_kwargs)
+    val_loader = DataLoader(val_ds, **val_loader_kwargs)
 
     return train_loader, val_loader

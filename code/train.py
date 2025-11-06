@@ -2,25 +2,43 @@
 Main Training Script for BraTS 2024 Brain Tumor Segmentation
 
 This is the central script that brings together all components:
+- Detects hardware and applies optimal settings automatically
 - Initializes models, optimizers, and data loaders
 - Configures Weights & Biases for experiment tracking
 - Manages training configuration (hyperparameters, paths, etc.)
 - Executes the training loop
 - Supports both baseline and augmented training modes
 
+This is the SINGLE ENTRYPOINT for training. Hardware detection and configuration
+previously in run_training.py has been merged here.
+
 Usage:
-    python train.py --config base    # Train with baseline transforms
-    python train.py --config aug     # Train with augmented transforms
+    python train.py --config base           # Train with baseline transforms
+    python train.py --config aug            # Train with augmented transforms
+    python train.py --profile h100          # Force H100 settings
+    python train.py --profile auto          # Auto-detect hardware (default)
     python train.py --resume_from checkpoint.pth  # Resume training
 """
 
 import argparse
 import os
 import sys
+import csv
+import multiprocessing
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Optional
 import torch
 import torch.optim as optim
+
+# Configure multiprocessing for PyTorch DataLoader compatibility
+# This must be set before creating any DataLoader
+# 'spawn' is safer than 'fork' for CUDA operations in containers
+if __name__ == "__main__":
+    try:
+        multiprocessing.set_start_method('spawn', force=True)
+    except RuntimeError:
+        # Start method already set, that's fine
+        pass
 
 # Optional: Weights & Biases for experiment tracking
 try:
@@ -33,8 +51,154 @@ except ImportError:
 # Import our custom modules
 from data_handling import prepare_brats_data, create_data_loaders
 from models import create_model, print_model_summary
-from utils import create_loss_function
+from losses import create_loss_function
 from training import create_trainer
+from logging_utils import EarlyStopping
+
+
+# ========================================================================
+# Hardware Detection (merged from run_training.py)
+# ========================================================================
+
+def detect_hardware() -> dict[str, any]:
+    """
+    Automatically detect system hardware capabilities.
+
+    This function examines your system to determine:
+    - GPU type and VRAM amount
+    - CPU cores available
+    - System RAM
+    - Whether CUDA is available
+
+    Returns:
+        Dictionary with hardware information
+    """
+    hardware = {
+        "has_cuda": torch.cuda.is_available(),
+        "gpu_name": None,
+        "gpu_memory_gb": 0,
+        "cpu_count": os.cpu_count() or 4,
+        "system_ram_gb": 16,  # Default assumption
+    }
+
+    if hardware["has_cuda"]:
+        hardware["gpu_name"] = torch.cuda.get_device_name(0)
+        hardware["gpu_memory_gb"] = (
+            torch.cuda.get_device_properties(0).total_memory / 1e9
+        )
+        print(f"\n✓ GPU Detected: {hardware['gpu_name']}")
+        print(f"  GPU Memory: {hardware['gpu_memory_gb']:.1f} GB")
+    else:
+        print("\n! No GPU detected - will use CPU (very slow)")
+
+    print(f"  CPU Cores: {hardware['cpu_count']}")
+
+    return hardware
+
+
+def classify_hardware_profile(hardware: dict) -> str:
+    """
+    Classify hardware into predefined profiles.
+
+    Profiles:
+    - 'h100': High-end server (80GB+ VRAM)
+    - 'a100': A100 server (40GB VRAM)
+    - 'consumer_high': Consumer high-end (16-24GB VRAM, e.g., RTX 4090)
+    - 'consumer_mid': Consumer mid-range (8-12GB VRAM, e.g., RTX 4060 Ti)
+    - 'consumer_low': Consumer entry (4-8GB VRAM, e.g., RTX 4060)
+    - 'cpu': CPU-only
+
+    Args:
+        hardware: Hardware information dict
+
+    Returns:
+        Profile name as string
+    """
+    if not hardware["has_cuda"]:
+        return "cpu"
+
+    vram_gb = hardware["gpu_memory_gb"]
+    gpu_name = hardware["gpu_name"].lower()
+
+    # Check for specific high-end GPUs
+    if "h100" in gpu_name or vram_gb >= 70:
+        return "h100"
+    elif "a100" in gpu_name or (vram_gb >= 35 and vram_gb < 70):
+        return "a100"
+    elif vram_gb >= 16:
+        return "consumer_high"
+    elif vram_gb >= 8:
+        return "consumer_mid"
+    else:
+        return "consumer_low"
+
+
+def apply_hardware_profile(config: 'TrainingConfig', profile: str) -> None:
+    """
+    Apply hardware-specific optimizations to training configuration.
+
+    This modifies the config in-place based on the detected hardware profile.
+
+    Args:
+        config: TrainingConfig object to modify
+        profile: Hardware profile name
+    """
+    if profile == "h100":
+        config.batch_size = 2
+        config.accumulation_steps = 4
+        config.num_workers = 8
+        config.cache_rate = 0.0  # Disabled: CacheDataset causes "Too many open files" with multi-workers
+        config.feature_size = 48
+        config.use_checkpoint = False
+        print("\n📊 H100 Configuration: Maximum performance")
+
+    elif profile == "a100":
+        config.batch_size = 2
+        config.accumulation_steps = 2
+        config.num_workers = 6
+        config.cache_rate = 0.0  # Disabled: CacheDataset causes "Too many open files" with multi-workers
+        config.feature_size = 48
+        print("\n📊 A100 Configuration: High performance")
+
+    elif profile == "consumer_high":
+        config.batch_size = 1
+        config.accumulation_steps = 4
+        config.num_workers = 4
+        config.cache_rate = 0.0  # Disabled: CacheDataset causes "Too many open files" with multi-workers
+        config.feature_size = 48
+        print("\n📊 Consumer High-End GPU Configuration")
+
+    elif profile == "consumer_mid":
+        config.batch_size = 1
+        config.accumulation_steps = 4
+        config.num_workers = 2
+        config.cache_rate = 0.0
+        config.feature_size = 48
+        config.use_checkpoint = False
+        print("\n📊 Consumer Mid-Range GPU Configuration")
+
+    elif profile == "consumer_low":
+        config.batch_size = 1
+        config.accumulation_steps = 8
+        config.num_workers = 2
+        config.cache_rate = 0.0
+        config.feature_size = 24
+        config.use_checkpoint = True
+        config.roi_size = (96, 96, 96)
+        print("\n📊 Consumer Entry-Level GPU Configuration")
+
+    else:  # CPU
+        config.batch_size = 1
+        config.accumulation_steps = 1
+        config.num_workers = 2
+        config.cache_rate = 0.0
+        config.feature_size = 24
+        config.num_epochs = 1
+        print("\n⚠️  CPU-Only Configuration (very slow!)")
+
+# ========================================================================
+# End of Hardware Detection
+# ========================================================================
 
 
 class TrainingConfig:
@@ -96,10 +260,15 @@ class TrainingConfig:
         self.val_interval = 1  # Validate every N epochs
         self.val_roi_size = (96, 96, 96)  # Sliding window size for validation
         self.val_overlap = 0.5  # Overlap ratio for sliding window
-        
+
+        # ==================== Early Stopping Configuration ====================
+        self.use_early_stopping = True  # Enable early stopping to save compute
+        self.early_stopping_patience = 25  # Stop if no improvement for N epochs
+        self.early_stopping_min_delta = 0.001  # Minimum improvement (0.1% Dice)
+
         # ==================== Checkpointing Configuration ====================
         self.checkpoint_dir = "./checkpoints"
-        self.checkpoint_interval = 10  # Save checkpoint every N epochs
+        self.checkpoint_interval = 5  # Save periodic checkpoint every N epochs (2-5 recommended)
         
         # ==================== Mixed Precision Configuration ====================
         self.use_amp = True  # Automatic Mixed Precision for faster training
@@ -110,7 +279,7 @@ class TrainingConfig:
         self.wandb_entity = None  # Your WandB username/team
         self.experiment_name = None  # Will be auto-generated if None
     
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert configuration to dictionary for logging."""
         return {k: v for k, v in self.__dict__.items() if not k.startswith('_')}
     
@@ -411,42 +580,31 @@ def create_scheduler(
 def main(args):
     """
     Main training function that orchestrates the entire pipeline.
-    
+
     This function:
-    1. Loads and prepares the data
-    2. Creates the model, optimizer, and loss function
-    3. Sets up WandB logging
-    4. Initializes the trainer
-    5. Executes the training loop
-    6. Saves the final model
+    1. Detects hardware and applies optimal configuration
+    2. Loads and prepares the data
+    3. Creates the model, optimizer, and loss function
+    4. Sets up WandB logging
+    5. Initializes the trainer
+    6. Executes the training loop
+    7. Saves training history to CSV
+    8. Saves the final model
     """
     # ==================== Configuration ====================
     config = TrainingConfig()
 
-    # === NEW: read overrides from run_training.py via environment ===
-    print("\n[Config] Reading environment variables from run_training.py...")
+    # ==================== Hardware Detection ====================
+    if args.profile == "auto":
+        hardware = detect_hardware()
+        profile = classify_hardware_profile(hardware)
+        print(f"\n✓ Auto-detected profile: {profile}")
+    else:
+        profile = args.profile
+        print(f"\n→ Using forced profile: {profile}")
 
-    if os.getenv("BRATS_BATCH_SIZE"):
-        config.batch_size = int(os.getenv("BRATS_BATCH_SIZE"))
-    if os.getenv("BRATS_ACCUMULATION_STEPS"):
-        config.accumulation_steps = int(os.getenv("BRATS_ACCUMULATION_STEPS"))
-    if os.getenv("BRATS_NUM_WORKERS"):
-        config.num_workers = int(os.getenv("BRATS_NUM_WORKERS"))
-    if os.getenv("BRATS_CACHE_RATE"):
-        config.cache_rate = float(os.getenv("BRATS_CACHE_RATE"))
-    if os.getenv("BRATS_FEATURE_SIZE"):
-        config.feature_size = int(os.getenv("BRATS_FEATURE_SIZE"))
-    if os.getenv("BRATS_USE_CHECKPOINT"):
-        config.use_checkpoint = os.getenv("BRATS_USE_CHECKPOINT").lower() == "true"
-
-    if os.getenv("BRATS_ROI_SIZE"):
-        roi_tuple = tuple(map(int, os.getenv("BRATS_ROI_SIZE").split(",")))
-        config.roi_size = roi_tuple
-        # keep validation window consistent unless you explicitly change it
-        config.val_roi_size = roi_tuple
-
-    print("[Config] Environment variables applied.\n")
-    # === END NEW BLOCK ===
+    # Apply hardware-specific optimizations
+    apply_hardware_profile(config, profile)
 
     # Update config based on command line arguments
     if args.config == "aug":
@@ -475,7 +633,14 @@ def main(args):
     # ==================== Device Setup ====================
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Using device: {device}")
+
+    # Enable H100-specific CUDA optimizations
     if device.type == "cuda":
+        torch.backends.cuda.matmul.allow_tf32 = True
+        torch.backends.cudnn.allow_tf32 = True
+        torch.backends.cudnn.benchmark = True
+        print("✓ CUDA optimizations enabled: TF32 + cuDNN benchmark")
+
         if torch.cuda.is_bf16_supported():
             amp_dtype = torch.bfloat16
             print("Hardware supports BF16. Using BF16 for mixed precision.")
@@ -550,7 +715,21 @@ def main(args):
     
     # ==================== WandB Setup ====================
     wandb_run = setup_wandb(config, model_type="augmented" if config.use_augmentation else "base")
-    
+
+    # ==================== Early Stopping Setup ====================
+    early_stopping = None
+    if config.use_early_stopping:
+        early_stopping = EarlyStopping(
+            patience=config.early_stopping_patience,
+            min_delta=config.early_stopping_min_delta,
+            mode='max',  # We want to maximize Dice score
+            verbose=True,
+        )
+        print(f"\n✓ Early stopping enabled:")
+        print(f"  Patience: {config.early_stopping_patience} epochs")
+        print(f"  Min delta: {config.early_stopping_min_delta} (0.1% Dice improvement)")
+        print(f"  This will save significant compute time on H100!")
+
     # ==================== Trainer Creation ====================
     trainer = create_trainer(
         model=model,
@@ -558,7 +737,8 @@ def main(args):
         loss_fn=loss_fn,
         device=device,
         scheduler=scheduler,
-        use_amp=amp_dtype,
+        use_amp=config.use_amp,
+        amp_dtype=amp_dtype,
         accumulation_steps=config.accumulation_steps,
         max_grad_norm=config.max_grad_norm,
         use_wandb=config.use_wandb,
@@ -568,7 +748,7 @@ def main(args):
     # ==================== Resume from Checkpoint (if specified) ====================
     start_epoch = 0
     if args.resume_from:
-        from utils import load_checkpoint
+        from logging_utils import load_checkpoint
         checkpoint_data = load_checkpoint(
             checkpoint_path=args.resume_from,
             model=model,
@@ -591,12 +771,39 @@ def main(args):
         val_interval=config.val_interval,
         checkpoint_interval=config.checkpoint_interval,
         start_epoch=start_epoch,
+        early_stopping=early_stopping,
     )
-    
+
+    # ==================== Save Training History to CSV ====================
+    csv_path = os.path.join(config.checkpoint_dir, "training_history.csv")
+    os.makedirs(config.checkpoint_dir, exist_ok=True)
+
+    with open(csv_path, 'w', newline='') as csvfile:
+        writer = csv.writer(csvfile)
+        writer.writerow(['epoch', 'train_loss', 'val_loss', 'val_dice'])
+
+        # Write data rows
+        for i in range(len(history['train_losses'])):
+            epoch = start_epoch + i + 1
+            train_loss = history['train_losses'][i]
+            val_loss = (
+                history['val_losses'][i]
+                if i < len(history['val_losses'])
+                else ''
+            )
+            val_dice = (
+                history['val_metrics'][i]
+                if i < len(history['val_metrics'])
+                else ''
+            )
+            writer.writerow([epoch, train_loss, val_loss, val_dice])
+
+    print(f"\n✓ Training history saved to: {csv_path}")
+
     # ==================== Finalization ====================
     if wandb_run is not None:
         wandb_run.finish()
-    
+
     print("\n✓ Training completed successfully!")
     print(f"Best model saved in: {config.checkpoint_dir}")
 
@@ -605,7 +812,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(
         description="Train SwinUNETR for BraTS 2024 Brain Tumor Segmentation"
     )
-    
+
     # Configuration presets
     parser.add_argument(
         "--config",
@@ -614,19 +821,43 @@ if __name__ == "__main__":
         choices=["base", "aug"],
         help="Training configuration preset (base or augmented)"
     )
-    
-    # Training parameters
+
+    # Hardware profile
+    parser.add_argument(
+        "--profile",
+        type=str,
+        default="auto",
+        choices=[
+            "auto", "h100", "a100",
+            "consumer_high", "consumer_mid", "consumer_low", "cpu"
+        ],
+        help="Hardware profile (default: auto-detect)"
+    )
+
+    # Training parameters (override hardware profile defaults)
     parser.add_argument("--epochs", type=int, help="Number of training epochs")
     parser.add_argument("--batch_size", type=int, help="Batch size per GPU")
     parser.add_argument("--learning_rate", type=float, help="Learning rate")
-    
+
     # Paths
-    parser.add_argument("--checkpoint_dir", type=str, help="Directory to save checkpoints")
-    parser.add_argument("--resume_from", type=str, help="Path to checkpoint to resume from")
-    
+    parser.add_argument(
+        "--checkpoint_dir",
+        type=str,
+        help="Directory to save checkpoints"
+    )
+    parser.add_argument(
+        "--resume_from",
+        type=str,
+        help="Path to checkpoint to resume from"
+    )
+
     # Logging
-    parser.add_argument("--use_wandb", action="store_true", help="Enable WandB logging")
-    
+    parser.add_argument(
+        "--use_wandb",
+        action="store_true",
+        help="Enable WandB logging"
+    )
+
     args = parser.parse_args()
-    
+
     main(args)

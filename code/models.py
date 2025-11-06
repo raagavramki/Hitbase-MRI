@@ -12,7 +12,7 @@ These functions are used by:
 - inference.py (get_model_for_inference)
 """
 
-from typing import Tuple, Dict, Any
+from typing import Any
 
 import torch
 import torch.nn as nn
@@ -27,7 +27,7 @@ def create_model(
     model_name: str,
     in_channels: int,
     out_channels: int,
-    img_size: Tuple[int, int, int] = (128, 128, 128),  # kept for config, not used
+    img_size: tuple[int, int, int] = (128, 128, 128),  # kept for config, not used
     feature_size: int = 48,
     use_checkpoint: bool = False,
 ) -> nn.Module:
@@ -93,7 +93,7 @@ def print_model_summary(model: nn.Module, model_name: str = "Model") -> None:
 
 def _load_state_dict_flex(
     model: nn.Module,
-    checkpoint: Dict[str, Any],
+    checkpoint: dict[str, Any],
 ) -> None:
     """
     Robustly load state dict from different checkpoint formats.
@@ -121,7 +121,7 @@ def get_model_for_inference(
     checkpoint_path: str,
     device: torch.device,
     model_name: str = "swin_unetr",
-    img_size: Tuple[int, int, int] = (128, 128, 128),
+    img_size: tuple[int, int, int] = (128, 128, 128),
     feature_size: int = 48,
     in_channels: int = 4,
     out_channels: int = 5,

@@ -16,7 +16,7 @@ flexibility for smaller GPUs through configurable batch sizes and gradient accum
 
 import os
 import time
-from typing import Dict, Optional, Tuple, List
+from typing import Optional
 import numpy as np
 import torch
 import torch.nn as nn
@@ -27,8 +27,9 @@ from monai.inferers import sliding_window_inference
 from monai.data import decollate_batch
 
 # Import our custom modules
-from utils import (
-    MetricsCalculator,
+from metrics import MetricsCalculator
+from logging_utils import (
+    EarlyStopping,
     save_checkpoint,
     load_checkpoint,
     get_lr,
@@ -106,7 +107,7 @@ class Trainer:
         self,
         train_loader: torch.utils.data.DataLoader,
         epoch: int,
-    ) -> Dict[str, float]:
+    ) -> dict[str, float]:
         """
         Train for one epoch.
         
@@ -206,9 +207,9 @@ class Trainer:
         self,
         val_loader: torch.utils.data.DataLoader,
         epoch: int,
-        roi_size: Tuple[int, int, int] = (128, 128, 128),
+        roi_size: tuple[int, int, int] = (128, 128, 128),
         overlap: float = 0.5,
-    ) -> Dict[str, float]:
+    ) -> dict[str, float]:
         """
         Validate the model on validation data.
         
@@ -249,7 +250,7 @@ class Trainer:
             outputs = sliding_window_inference(
                 inputs=images,
                 roi_size=roi_size,
-                sw_batch_size=1,  # Process one window at a time
+                sw_batch_size=2,  # Process two windows at a time (2x faster on H100)
                 predictor=self.model,
                 overlap=overlap,
             )
@@ -309,28 +310,31 @@ class Trainer:
         num_epochs: int,
         checkpoint_dir: str,
         val_interval: int = 1,
-        checkpoint_interval: int = 10,
+        checkpoint_interval: int = 5,
         start_epoch: int = 0,
-    ) -> Dict[str, List[float]]:
+        early_stopping: Optional[EarlyStopping] = None,
+    ) -> dict[str, list[float]]:
         """
-        Complete training loop for multiple epochs.
-        
+        Complete training loop for multiple epochs with early stopping.
+
         This orchestrates the entire training process:
-        - Trains for specified number of epochs
+        - Trains for specified number of epochs (or until early stopping)
         - Validates at regular intervals
-        - Saves checkpoints periodically
+        - Saves checkpoints periodically (best, last, and periodic)
         - Tracks best model
+        - Early stopping to prevent overfitting and save compute
         - Provides timing estimates
-        
+
         Args:
             train_loader: DataLoader for training data
             val_loader: DataLoader for validation data
-            num_epochs: Total number of epochs to train
+            num_epochs: Maximum number of epochs to train
             checkpoint_dir: Directory to save checkpoints
             val_interval: How often to run validation (in epochs)
-            checkpoint_interval: How often to save checkpoints (in epochs)
+            checkpoint_interval: How often to save periodic checkpoints (in epochs)
             start_epoch: Starting epoch (for resuming training)
-            
+            early_stopping: Optional EarlyStopping instance for automatic stopping
+
         Returns:
             Dictionary with training history
         """
@@ -355,7 +359,7 @@ class Trainer:
             # Validation
             if (epoch + 1) % val_interval == 0:
                 val_metrics = self.validate(val_loader, epoch)
-                
+
                 # Print epoch summary
                 print(f"\nEpoch {epoch + 1}/{num_epochs}")
                 print(f"  Train Loss: {train_metrics['train_loss']:.4f}")
@@ -363,18 +367,39 @@ class Trainer:
                 print(f"  Val Dice: {val_metrics['val_dice']:.4f}")
                 print(f"  Best Dice: {self.best_val_metric:.4f} (Epoch {self.best_epoch + 1})")
                 print(f"  LR: {train_metrics['learning_rate']:.6f}")
-                
-                # Save checkpoint
+
+                # Check if this is the best model
+                is_best = (epoch == self.best_epoch)
+
+                # Prepare early stopping state for checkpointing
+                early_stopping_state = early_stopping.state_dict() if early_stopping else None
+
+                # Save periodic checkpoint
+                periodic_filename = None
                 if (epoch + 1) % checkpoint_interval == 0:
-                    is_best = (epoch == self.best_epoch)
-                    save_checkpoint(
-                        model=self.model,
-                        optimizer=self.optimizer,
-                        epoch=epoch + 1,
-                        metrics={**train_metrics, **val_metrics},
-                        save_dir=checkpoint_dir,
-                        is_best=is_best,
-                    )
+                    periodic_filename = f"epoch_{epoch + 1:03d}.pth"
+
+                # Save checkpoint (always saves last, saves best if is_best, saves periodic if filename)
+                save_checkpoint(
+                    model=self.model,
+                    optimizer=self.optimizer,
+                    epoch=epoch + 1,
+                    metrics={**train_metrics, **val_metrics},
+                    save_dir=checkpoint_dir,
+                    filename=periodic_filename,
+                    is_best=is_best,
+                    save_last=True,
+                    early_stopping_state=early_stopping_state,
+                )
+
+                # Check early stopping
+                if early_stopping is not None:
+                    if early_stopping(val_metrics['val_dice'], epoch):
+                        print(f"\n{'='*60}")
+                        print(f"Early stopping triggered at epoch {epoch + 1}")
+                        print(f"Best validation Dice: {self.best_val_metric:.4f} at epoch {self.best_epoch + 1}")
+                        print(f"{'='*60}\n")
+                        break
             
             # Time estimation
             epoch_time = time.time() - epoch_start
@@ -421,6 +446,7 @@ def create_trainer(
     device: torch.device,
     scheduler: Optional[torch.optim.lr_scheduler._LRScheduler] = None,
     use_amp: bool = True,
+    amp_dtype: torch.dtype = torch.float16,
     accumulation_steps: int = 1,
     max_grad_norm: float = 1.0,
     use_wandb: bool = False,
@@ -428,7 +454,7 @@ def create_trainer(
 ) -> Trainer:
     """
     Factory function to create a trainer with common settings.
-    
+
     Args:
         model: Neural network model
         optimizer: Optimizer
@@ -436,16 +462,17 @@ def create_trainer(
         device: Training device
         scheduler: Optional LR scheduler
         use_amp: Whether to use mixed precision training
+        amp_dtype: Data type for automatic mixed precision (torch.float16 or torch.bfloat16)
         accumulation_steps: Gradient accumulation steps
         max_grad_norm: Maximum gradient norm for clipping
         use_wandb: Whether to use WandB logging
         wandb_run: WandB run object
-        
+
     Returns:
         Configured Trainer instance
     """
     scaler = torch.amp.GradScaler("cuda") if use_amp else None
-    
+
     trainer = Trainer(
         model=model,
         optimizer=optimizer,
@@ -457,8 +484,9 @@ def create_trainer(
         max_grad_norm=max_grad_norm,
         use_wandb=use_wandb,
         wandb_run=wandb_run,
+        amp_dtype=amp_dtype,
     )
-    
+
     return trainer
 
 

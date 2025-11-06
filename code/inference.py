@@ -14,7 +14,7 @@ using overlapping sliding windows and test-time augmentation when available.
 
 import os
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Optional
 import numpy as np
 import torch
 import nibabel as nib
@@ -26,7 +26,7 @@ from monai.transforms import Compose
 
 from data_handling import get_base_transforms
 from models import get_model_for_inference
-from utils import post_process_predictions
+from metrics import post_process_predictions
 
 
 class BraTSInference:
@@ -45,7 +45,7 @@ class BraTSInference:
         checkpoint_path: str,
         device: torch.device,
         model_name: str = "swin_unetr",
-        roi_size: Tuple[int, int, int] = (128, 128, 128),
+        roi_size: tuple[int, int, int] = (128, 128, 128),
         overlap: float = 0.5,
         feature_size: int = 48,
     ):
@@ -79,9 +79,9 @@ class BraTSInference:
     
     def preprocess_subject(
         self,
-        subject_dict: Dict[str, str],
-        spacing: Tuple[float, float, float] = (1.0, 1.0, 1.0),
-    ) -> Dict:
+        subject_dict: dict[str, str],
+        spacing: tuple[float, float, float] = (1.0, 1.0, 1.0),
+    ) -> dict:
         """
         Preprocess a single subject's MRI scans.
         
@@ -136,7 +136,7 @@ class BraTSInference:
         outputs = sliding_window_inference(
             inputs=image,
             roi_size=self.roi_size,
-            sw_batch_size=1,
+            sw_batch_size=2,
             predictor=self.model,
             overlap=self.overlap,
         )
@@ -149,7 +149,7 @@ class BraTSInference:
                 flipped_outputs = sliding_window_inference(
                     inputs=flipped,
                     roi_size=self.roi_size,
-                    sw_batch_size=1,
+                    sw_batch_size=2,
                     predictor=self.model,
                     overlap=self.overlap,
                 )
@@ -165,63 +165,90 @@ class BraTSInference:
     
     def predict_subjects(
         self,
-        subjects: List[Dict[str, str]],
+        subjects: list[dict[str, str]],
         output_dir: str,
         use_tta: bool = False,
         post_process: bool = True,
-        spacing: Tuple[float, float, float] = (1.0, 1.0, 1.0),
+        spacing: tuple[float, float, float] = (1.0, 1.0, 1.0),
+        save_all: bool = True,
+        save_every_k: Optional[int] = None,
+        save_first_n: Optional[int] = None,
     ):
         """
         Run inference on multiple subjects and save results.
-        
+
         This is the main inference function that:
         1. Processes each subject
         2. Generates predictions
         3. Post-processes results
-        4. Saves as NIfTI files
-        
+        4. Saves as NIfTI files (controlled by save parameters)
+
         Args:
             subjects: List of subject dictionaries with MRI paths
             output_dir: Directory to save predictions
             use_tta: Whether to use test-time augmentation
             post_process: Whether to apply post-processing
             spacing: Target voxel spacing for preprocessing
+            save_all: If True, save all predictions (default)
+            save_every_k: If set, save every k-th prediction (overrides save_all)
+            save_first_n: If set, save only first n predictions (overrides others)
         """
         os.makedirs(output_dir, exist_ok=True)
-        
+
         print(f"\nRunning inference on {len(subjects)} subjects...")
         print(f"Output directory: {output_dir}")
         print(f"Test-time augmentation: {'Enabled' if use_tta else 'Disabled'}")
-        print(f"Post-processing: {'Enabled' if post_process else 'Disabled'}\n")
-        
+        print(f"Post-processing: {'Enabled' if post_process else 'Disabled'}")
+
+        # Determine saving strategy
+        if save_first_n is not None:
+            print(f"Saving strategy: First {save_first_n} subjects only")
+        elif save_every_k is not None:
+            print(f"Saving strategy: Every {save_every_k}-th subject")
+        elif save_all:
+            print("Saving strategy: All subjects")
+        else:
+            print("Saving strategy: None (inference only, no saving)")
+        print()
+
         # Process each subject
-        for subject in tqdm(subjects, desc="Inference"):
+        for idx, subject in enumerate(tqdm(subjects, desc="Inference")):
             subject_id = subject.get("subject_id", "unknown")
-            
+
             try:
                 # Preprocess
                 processed = self.preprocess_subject(subject, spacing=spacing)
                 image = processed["image"].unsqueeze(0)  # Add batch dimension
-                
+
                 # Predict
                 prediction = self.predict_single(image, use_tta=use_tta)
-                
+
                 # Post-process
                 if post_process:
                     prediction = post_process_predictions(prediction)
-                
-                # Save as NIfTI
-                self.save_prediction(
-                    prediction=prediction,
-                    output_dir=output_dir,
-                    subject_id=subject_id,
-                    reference_path=subject.get("t1"),  # Use T1 as reference for affine/header
-                )
-                
+
+                # Determine if we should save this prediction
+                should_save = False
+                if save_first_n is not None:
+                    should_save = idx < save_first_n
+                elif save_every_k is not None:
+                    should_save = (idx % save_every_k) == 0
+                elif save_all:
+                    should_save = True
+
+                # Save as NIfTI if required
+                if should_save:
+                    self.save_prediction(
+                        prediction=prediction,
+                        output_dir=output_dir,
+                        subject_id=subject_id,
+                        reference_path=subject.get("t1"),
+                    )
+
             except Exception as e:
                 print(f"Error processing {subject_id}: {e}")
                 continue
-        
+
         print(f"\n✓ Inference completed. Results saved to: {output_dir}")
     
     def save_prediction(
