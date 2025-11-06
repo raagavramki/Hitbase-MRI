@@ -326,7 +326,6 @@ if __name__ == "__main__":
     Example of how to use the inference module.
     """
     import argparse
-    
     parser = argparse.ArgumentParser(description="Run inference on BraTS data")
     parser.add_argument("--checkpoint", required=True, help="Path to model checkpoint")
     parser.add_argument("--data_dir", required=True, help="Directory with test data")
