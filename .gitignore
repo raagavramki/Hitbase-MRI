@@ -2,3 +2,4 @@ data/
 code/__pycache__
 code/checkpoints
 myssh.txt
+dicom_cache/
