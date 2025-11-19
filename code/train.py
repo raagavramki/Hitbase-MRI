@@ -263,7 +263,7 @@ class TrainingConfig:
         # ==================== Early Stopping Configuration ====================
         self.use_early_stopping = True  # Enable early stopping to save compute
         self.early_stopping_patience = 25  # Stop if no improvement for N epochs
-        self.early_stopping_min_delta = 0.001  # Minimum improvement (0.1% Dice)
+        self.early_stopping_min_delta = 1e-4  # Minimum improvement (0.1% Dice)
 
         # ==================== Checkpointing Configuration ====================
         self.checkpoint_dir = "./checkpoints"
@@ -563,7 +563,7 @@ def main(args):
         early_stopping = EarlyStopping(
             patience=config.early_stopping_patience,
             min_delta=config.early_stopping_min_delta,
-            mode='max',  # We want to maximize Dice score
+            mode='max',  
             verbose=True,
         )
         print(f"\n✓ Early stopping enabled:")

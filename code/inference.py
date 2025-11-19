@@ -28,6 +28,7 @@ from data_handling import get_base_transforms
 from models import get_model_for_inference
 from metrics import post_process_predictions
 
+import csv 
 
 class BraTSInference:
     """
@@ -163,6 +164,94 @@ class BraTSInference:
         
         return prediction
     
+    # def predict_subjects(
+    #     self,
+    #     subjects: list[dict[str, str]],
+    #     output_dir: str,
+    #     use_tta: bool = False,
+    #     post_process: bool = True,
+    #     spacing: tuple[float, float, float] = (1.0, 1.0, 1.0),
+    #     save_all: bool = True,
+    #     save_every_k: Optional[int] = None,
+    #     save_first_n: Optional[int] = None,
+    # ):
+    #     """
+    #     Run inference on multiple subjects and save results.
+
+    #     This is the main inference function that:
+    #     1. Processes each subject
+    #     2. Generates predictions
+    #     3. Post-processes results
+    #     4. Saves as NIfTI files (controlled by save parameters)
+
+    #     Args:
+    #         subjects: List of subject dictionaries with MRI paths
+    #         output_dir: Directory to save predictions
+    #         use_tta: Whether to use test-time augmentation
+    #         post_process: Whether to apply post-processing
+    #         spacing: Target voxel spacing for preprocessing
+    #         save_all: If True, save all predictions (default)
+    #         save_every_k: If set, save every k-th prediction (overrides save_all)
+    #         save_first_n: If set, save only first n predictions (overrides others)
+    #     """
+    #     os.makedirs(output_dir, exist_ok=True)
+
+    #     print(f"\nRunning inference on {len(subjects)} subjects...")
+    #     print(f"Output directory: {output_dir}")
+    #     print(f"Test-time augmentation: {'Enabled' if use_tta else 'Disabled'}")
+    #     print(f"Post-processing: {'Enabled' if post_process else 'Disabled'}")
+
+    #     # Determine saving strategy
+    #     if save_first_n is not None:
+    #         print(f"Saving strategy: First {save_first_n} subjects only")
+    #     elif save_every_k is not None:
+    #         print(f"Saving strategy: Every {save_every_k}-th subject")
+    #     elif save_all:
+    #         print("Saving strategy: All subjects")
+    #     else:
+    #         print("Saving strategy: None (inference only, no saving)")
+    #     print()
+
+    #     # Process each subject
+    #     for idx, subject in enumerate(tqdm(subjects, desc="Inference")):
+    #         subject_id = subject.get("subject_id", "unknown")
+
+    #         try:
+    #             # Preprocess
+    #             processed = self.preprocess_subject(subject, spacing=spacing)
+    #             image = processed["image"].unsqueeze(0)  # Add batch dimension
+
+    #             # Predict
+    #             prediction = self.predict_single(image, use_tta=use_tta)
+
+    #             # Post-process
+    #             if post_process:
+    #                 prediction = post_process_predictions(prediction)
+
+    #             # Determine if we should save this prediction
+    #             should_save = False
+    #             if save_first_n is not None:
+    #                 should_save = idx < save_first_n
+    #             elif save_every_k is not None:
+    #                 should_save = (idx % save_every_k) == 0
+    #             elif save_all:
+    #                 should_save = True
+
+    #             # Save as NIfTI if required
+    #             if should_save:
+    #                 self.save_prediction(
+    #                     prediction=prediction,
+    #                     output_dir=output_dir,
+    #                     subject_id=subject_id,
+    #                     reference_path=subject.get("t1"),
+    #                 )
+
+    #         except Exception as e:
+    #             print(f"Error processing {subject_id}: {e}")
+    #             continue
+
+    #     print(f"\n✓ Inference completed. Results saved to: {output_dir}")
+    
     def predict_subjects(
         self,
         subjects: list[dict[str, str]],
@@ -173,6 +262,8 @@ class BraTSInference:
         save_all: bool = True,
         save_every_k: Optional[int] = None,
         save_first_n: Optional[int] = None,
+        compute_metrics: bool = False,
+        metrics_csv_path: Optional[str] = None,
     ):
         """
         Run inference on multiple subjects and save results.
@@ -181,22 +272,31 @@ class BraTSInference:
         1. Processes each subject
         2. Generates predictions
         3. Post-processes results
-        4. Saves as NIfTI files (controlled by save parameters)
+        4. Saves as NIfTI files in a 'masks/' subfolder
+        5. Optionally computes per-subject Dice when ground truth is available
 
         Args:
             subjects: List of subject dictionaries with MRI paths
-            output_dir: Directory to save predictions
+            output_dir: Directory to save predictions and metrics
             use_tta: Whether to use test-time augmentation
             post_process: Whether to apply post-processing
             spacing: Target voxel spacing for preprocessing
             save_all: If True, save all predictions (default)
             save_every_k: If set, save every k-th prediction (overrides save_all)
             save_first_n: If set, save only first n predictions (overrides others)
+            compute_metrics: If True, compute per-subject Dice where seg is present
+            metrics_csv_path: Optional path to a CSV to append metrics to
         """
+        # Main output dir
         os.makedirs(output_dir, exist_ok=True)
+
+        # Subfolder for NIfTI masks
+        masks_dir = os.path.join(output_dir, "masks")
+        os.makedirs(masks_dir, exist_ok=True)
 
         print(f"\nRunning inference on {len(subjects)} subjects...")
         print(f"Output directory: {output_dir}")
+        print(f"Masks subfolder: {masks_dir}")
         print(f"Test-time augmentation: {'Enabled' if use_tta else 'Disabled'}")
         print(f"Post-processing: {'Enabled' if post_process else 'Disabled'}")
 
@@ -210,6 +310,16 @@ class BraTSInference:
         else:
             print("Saving strategy: None (inference only, no saving)")
         print()
+
+        # Set up CSV writer if metrics are requested
+        csv_file = None
+        csv_writer = None
+        if compute_metrics and metrics_csv_path is not None:
+            # Open in write mode and write header
+            csv_file = open(metrics_csv_path, "w", newline="")
+            csv_writer = csv.writer(csv_file)
+            csv_writer.writerow(["subject_id", "mask_path", "dice"])
+            print(f"Metrics CSV: {metrics_csv_path}")
 
         # Process each subject
         for idx, subject in enumerate(tqdm(subjects, desc="Inference")):
@@ -236,41 +346,129 @@ class BraTSInference:
                 elif save_all:
                     should_save = True
 
+                mask_path = None
+
                 # Save as NIfTI if required
                 if should_save:
-                    self.save_prediction(
+                    mask_path = self.save_prediction(
                         prediction=prediction,
-                        output_dir=output_dir,
+                        output_dir=masks_dir,
                         subject_id=subject_id,
                         reference_path=subject.get("t1"),
                     )
+
+                # Optionally compute Dice if seg is available
+                if compute_metrics:
+                    seg_path = subject.get("seg")
+                    if seg_path and os.path.exists(seg_path):
+                        try:
+                            seg_nii = nib.load(seg_path)
+                            seg_data = seg_nii.get_fdata().astype(np.int16)
+
+                            if seg_data.shape != prediction.shape:
+                                print(
+                                    f"[warn] Shape mismatch for {subject_id}: "
+                                    f"seg {seg_data.shape} vs pred {prediction.shape}. Skipping Dice."
+                                )
+                                dice_score = float("nan")
+                            else:
+                                # BraTS: 5 classes (0..4), but infer from data to be safe
+                                num_classes = int(
+                                    max(
+                                        np.max(prediction),
+                                        np.max(seg_data),
+                                    )
+                                ) + 1
+                                dice_score = compute_multiclass_dice(
+                                    prediction=prediction,
+                                    target=seg_data,
+                                    num_classes=num_classes,
+                                )
+                        except Exception as e:
+                            print(f"[warn] Failed to compute Dice for {subject_id}: {e}")
+                            dice_score = float("nan")
+                    else:
+                        dice_score = float("nan")
+
+                    if csv_writer is not None:
+                        csv_writer.writerow(
+                            [
+                                subject_id,
+                                mask_path if mask_path is not None else "",
+                                dice_score,
+                            ]
+                        )
 
             except Exception as e:
                 print(f"Error processing {subject_id}: {e}")
                 continue
 
-        print(f"\n✓ Inference completed. Results saved to: {output_dir}")
-    
+        if csv_file is not None:
+            csv_file.close()
+
+        print(f"\n✓ Inference completed. Masks saved to: {masks_dir}")
+        if compute_metrics and metrics_csv_path is not None:
+            print(f"✓ Metrics CSV saved to: {metrics_csv_path}")
+
+    # def save_prediction(
+    #     self,
+    #     prediction: np.ndarray,
+    #     output_dir: str,
+    #     subject_id: str,
+    #     reference_path: Optional[str] = None,
+    # ):
+    #     """
+    #     Save prediction as NIfTI file.
+        
+    #     NIfTI is the standard format for medical imaging because:
+    #     - It stores both image data and spatial metadata (affine transformation)
+    #     - It's compatible with medical image viewers and PACS systems
+    #     - It preserves coordinate system information
+        
+    #     Args:
+    #         prediction: Segmentation prediction (D, H, W)
+    #         output_dir: Directory to save to
+    #         subject_id: Subject identifier for filename
+    #         reference_path: Optional path to reference NIfTI for copying header
+    #     """
+    #     # Load reference NIfTI to get correct affine transformation and header
+    #     if reference_path and os.path.exists(reference_path):
+    #         reference_nifti = nib.load(reference_path)
+    #         affine = reference_nifti.affine
+    #         header = reference_nifti.header.copy()
+    #     else:
+    #         # Use identity affine if no reference available
+    #         affine = np.eye(4)
+    #         header = None
+        
+    #     # Create NIfTI image
+    #     pred_nifti = nib.Nifti1Image(
+    #         prediction.astype(np.uint8),
+    #         affine=affine,
+    #         header=header,
+    #     )
+        
+    #     # Save
+    #     output_path = os.path.join(output_dir, f"{subject_id}_seg.nii.gz")
+    #     nib.save(pred_nifti, output_path)
     def save_prediction(
         self,
         prediction: np.ndarray,
         output_dir: str,
         subject_id: str,
         reference_path: Optional[str] = None,
-    ):
+    ) -> str:
         """
-        Save prediction as NIfTI file.
-        
-        NIfTI is the standard format for medical imaging because:
-        - It stores both image data and spatial metadata (affine transformation)
-        - It's compatible with medical image viewers and PACS systems
-        - It preserves coordinate system information
-        
+        Save prediction as NIfTI file and return the file path.
+
         Args:
             prediction: Segmentation prediction (D, H, W)
-            output_dir: Directory to save to
+            output_dir: Directory to save to (e.g., masks subfolder)
             subject_id: Subject identifier for filename
             reference_path: Optional path to reference NIfTI for copying header
+
+        Returns:
+            Full path to the saved NIfTI file.
         """
         # Load reference NIfTI to get correct affine transformation and header
         if reference_path and os.path.exists(reference_path):
@@ -281,18 +479,111 @@ class BraTSInference:
             # Use identity affine if no reference available
             affine = np.eye(4)
             header = None
-        
+
         # Create NIfTI image
         pred_nifti = nib.Nifti1Image(
             prediction.astype(np.uint8),
             affine=affine,
             header=header,
         )
-        
+
         # Save
+        os.makedirs(output_dir, exist_ok=True)
         output_path = os.path.join(output_dir, f"{subject_id}_seg.nii.gz")
         nib.save(pred_nifti, output_path)
+        return output_path
 
+
+def compute_multiclass_dice(
+    prediction: np.ndarray,
+    target: np.ndarray,
+    num_classes: int = 5,
+) -> float:
+    """
+    Compute multi-class Dice as the mean Dice over all foreground classes
+    that appear in prediction or target.
+
+    Args:
+        prediction: (D, H, W) discrete labels
+        target:     (D, H, W) discrete labels
+        num_classes: total number of classes (including background)
+
+    Returns:
+        Mean Dice over classes 1..num_classes-1 (NaN if nothing present).
+    """
+    assert prediction.shape == target.shape, "Prediction and target must match shape"
+
+    dices = []
+
+    for c in range(1, num_classes):  # skip background (0)
+        pred_c = (prediction == c)
+        targ_c = (target == c)
+
+        denom = pred_c.sum() + targ_c.sum()
+        if denom == 0:
+            # Class not present in either pred or gt => skip
+            continue
+
+        intersection = (pred_c & targ_c).sum()
+        dice = (2.0 * intersection) / float(denom)
+        dices.append(dice)
+
+    if not dices:
+        return float("nan")
+
+    return float(np.mean(dices))
+
+# def run_inference_from_checkpoint(
+#     checkpoint_path: str,
+#     data_dir: str,
+#     output_dir: str,
+#     device: Optional[torch.device] = None,
+#     use_tta: bool = False,
+#     batch_mode: bool = True,
+# ):
+#     """
+#     Convenience function to run inference from a checkpoint.
+    
+#     This is the simplest way to run inference:
+#     1. Point to a trained model checkpoint
+#     2. Point to a directory with test data
+#     3. Specify where to save results
+    
+#     Args:
+#         checkpoint_path: Path to trained model
+#         data_dir: Directory containing test subjects
+#         output_dir: Where to save predictions
+#         device: Device for inference (auto-detected if None)
+#         use_tta: Whether to use test-time augmentation
+#         batch_mode: Whether to process all subjects or single subject
+#     """
+#     # Auto-detect device
+#     if device is None:
+#         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    
+#     print(f"Using device: {device}")
+    
+#     # Create inference pipeline
+#     inference = BraTSInference(
+#         checkpoint_path=checkpoint_path,
+#         device=device,
+#     )
+    
+#     # Find test subjects
+#     from data_handling import index_subjects
+#     subjects = index_subjects(data_dir, require_seg=False)
+#     test_subjects = subjects.to_dict('records')
+    
+#     if not test_subjects:
+#         print(f"No subjects found in {data_dir}")
+#         return
+    
+#     # Run inference
+#     inference.predict_subjects(
+#         subjects=test_subjects,
+#         output_dir=output_dir,
+#         use_tta=use_tta,
+#     )
 
 def run_inference_from_checkpoint(
     checkpoint_path: str,
@@ -304,48 +595,61 @@ def run_inference_from_checkpoint(
 ):
     """
     Convenience function to run inference from a checkpoint.
-    
+
     This is the simplest way to run inference:
     1. Point to a trained model checkpoint
-    2. Point to a directory with test data
+    2. Point to a directory with test/val data
     3. Specify where to save results
-    
+
+    If segmentation labels are present (seg.nii.gz), per-subject Dice is
+    computed and written to metrics.csv in the output directory.
+
     Args:
         checkpoint_path: Path to trained model
-        data_dir: Directory containing test subjects
-        output_dir: Where to save predictions
+        data_dir: Directory containing test/val subjects
+        output_dir: Where to save predictions + metrics
         device: Device for inference (auto-detected if None)
         use_tta: Whether to use test-time augmentation
-        batch_mode: Whether to process all subjects or single subject
+        batch_mode: Currently unused (kept for API compatibility)
     """
     # Auto-detect device
     if device is None:
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    
+
     print(f"Using device: {device}")
-    
+
     # Create inference pipeline
     inference = BraTSInference(
         checkpoint_path=checkpoint_path,
         device=device,
     )
-    
-    # Find test subjects
+
+    # Find subjects
     from data_handling import index_subjects
-    subjects = index_subjects(data_dir, require_seg=False)
-    test_subjects = subjects.to_dict('records')
-    
+    subjects_df = index_subjects(data_dir, require_seg=False)
+    test_subjects = subjects_df.to_dict("records")
+
     if not test_subjects:
         print(f"No subjects found in {data_dir}")
         return
-    
+
+    # Detect whether segmentation labels are available (val mode)
+    has_labels = ("seg" in subjects_df.columns) and subjects_df["seg"].notna().any()
+    if has_labels:
+        print("Segmentation labels detected -> will compute per-subject Dice.")
+        metrics_csv_path = os.path.join(output_dir, "metrics.csv")
+    else:
+        print("No segmentation labels detected -> inference only (no metrics).")
+        metrics_csv_path = None
+
     # Run inference
     inference.predict_subjects(
         subjects=test_subjects,
         output_dir=output_dir,
         use_tta=use_tta,
+        compute_metrics=has_labels,
+        metrics_csv_path=metrics_csv_path,
     )
-
 
 # Example usage
 if __name__ == "__main__":

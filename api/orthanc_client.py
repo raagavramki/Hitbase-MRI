@@ -80,18 +80,19 @@ class OrthancClient:
 
     def study_exists(self, study_uid: str) -> bool:
         """
-        Check if a study exists in Orthanc.
-
-        Args:
-            study_uid: Study Instance UID to check
-
-        Returns:
-            True if study exists, False otherwise
+        Check if a study with given DICOM StudyInstanceUID exists in Orthanc.
         """
         try:
-            response = requests.get(f"{self.base_url}/studies/{study_uid}")
-            return response.status_code == 200
-        except:
+            r = requests.get(
+                f"{self.dicomweb_url}/studies",
+                params={"StudyInstanceUID": study_uid},
+                timeout=5,
+            )
+            r.raise_for_status()
+            studies = r.json()
+            return len(studies) > 0
+        except Exception as e:
+            print(f"Error checking study {study_uid} in Orthanc: {e}")
             return False
 
     def get_studies_for_patient(self, patient_id: str) -> list[dict]:

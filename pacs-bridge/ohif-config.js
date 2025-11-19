@@ -1,11 +1,10 @@
 window.config = {
-  routerBasename: '/',
+  routerBasename: '/',        // OHIF served at http://localhost:3000/ or 3010
   extensions: [],
   modes: [],
   showStudyList: true,
   maxNumberOfWebWorkers: 3,
 
-  // DICOMweb data source configuration
   dataSources: [
     {
       namespace: '@ohif/extension-default.dataSourcesModule.dicomweb',
@@ -13,9 +12,10 @@ window.config = {
       configuration: {
         friendlyName: 'Orthanc PACS',
         name: 'Orthanc',
-        wadoUriRoot: 'http://localhost:8042/wado',
-        qidoRoot: 'http://localhost:8042/dicom-web',
-        wadoRoot: 'http://localhost:8042/dicom-web',
+        // All go through nginx now:
+        wadoUriRoot: 'http://localhost:8080/wado',
+        qidoRoot:    'http://localhost:8080/dicom-web',
+        wadoRoot:    'http://localhost:8080/dicom-web',
         qidoSupportsIncludeField: true,
         supportsReject: false,
         imageRendering: 'wadors',
@@ -27,9 +27,8 @@ window.config = {
       },
     },
   ],
-
+  
   defaultDataSourceName: 'dicomweb',
-
   // Hot keys configuration
   hotkeys: [
     {

@@ -210,6 +210,7 @@ class Trainer:
         epoch: int,
         roi_size: tuple[int, int, int] = (128, 128, 128),
         overlap: float = 0.5,
+        early_stopping: Optional[EarlyStopping] = None,
     ) -> dict[str, float]:
         """
         Validate the model on validation data.
@@ -318,7 +319,12 @@ class Trainer:
         }
         
         # Check if this is the best model
-        is_best = dice_score > self.best_val_metric
+        if early_stopping is not None:
+            # Use EarlyStopping's notion of "better" (respects min_delta)
+            is_best = early_stopping.is_better(dice_score, self.best_val_metric)
+        else:
+            is_best = dice_score > self.best_val_metric
+
         if is_best:
             self.best_val_metric = dice_score
             self.best_epoch = epoch
@@ -385,7 +391,7 @@ class Trainer:
             
             # Validation
             if (epoch + 1) % val_interval == 0:
-                val_metrics = self.validate(val_loader, epoch)
+                val_metrics = self.validate(val_loader, epoch, early_stopping=early_stopping)
 
                 # Print epoch summary
                 print(f"\nEpoch {epoch + 1}/{num_epochs}")
