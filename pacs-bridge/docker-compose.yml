@@ -1,0 +1,32 @@
+services:
+  orthanc:
+    image: jodogne/orthanc-plugins:latest
+    container_name: orthanc-local
+    ports:
+      - "8042:8042"   # HTTP (Orthanc Explorer + DICOMweb)
+      - "4242:4242"   # DICOM C-STORE, etc.
+    volumes:
+      - ./orthanc.json:/etc/orthanc/orthanc.json:ro
+      - ./orthanc-db:/var/lib/orthanc/db
+    restart: unless-stopped
+    networks:
+      - pacs-network
+
+  ohif:
+    image: ohif/app:latest
+    container_name: ohif-viewer
+    ports:
+      - "3010:80"
+    environment:
+      - APP_CONFIG=/usr/share/nginx/html/app-config.js
+    volumes:
+      - ./ohif-config.js:/usr/share/nginx/html/app-config.js:ro
+    depends_on:
+      - orthanc
+    restart: unless-stopped
+    networks:
+      - pacs-network
+
+networks:
+  pacs-network:
+    driver: bridge

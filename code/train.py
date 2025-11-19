@@ -214,7 +214,6 @@ class TrainingConfig:
     
     def __init__(self):
         # ==================== Data Configuration ====================
-        # Paths to your BraTS data directories
         self.data_roots = [
             "../data/training_data1_v2",
             "../data/training_data_additional",
@@ -420,163 +419,6 @@ def create_scheduler(
     
     return scheduler
 
-# def main(args):
-#     """
-#     Main training function that orchestrates the entire pipeline.
-    
-#     This function:
-#     1. Loads and prepares the data
-#     2. Creates the model, optimizer, and loss function
-#     3. Sets up WandB logging
-#     4. Initializes the trainer
-#     5. Executes the training loop
-#     6. Saves the final model
-#     """
-#     # ==================== Configuration ====================
-#     config = TrainingConfig()
-    
-#     # Update config based on command line arguments
-#     if args.config == "aug":
-#         config.use_augmentation = True
-#         config.experiment_name = "swin_unetr_augmented"
-#     else:
-#         config.experiment_name = "swin_unetr_base"
-    
-#     # Override config with command line arguments if provided
-#     if args.batch_size is not None:
-#         config.batch_size = args.batch_size
-#     if args.learning_rate is not None:
-#         config.learning_rate = args.learning_rate
-#     if args.epochs is not None:
-#         config.num_epochs = args.epochs
-#     if args.checkpoint_dir is not None:
-#         config.checkpoint_dir = args.checkpoint_dir
-    
-#     # Enable WandB if requested
-#     if args.use_wandb:
-#         config.use_wandb = True
-    
-#     # Print configuration
-#     print(config)
-    
-#     # ==================== Device Setup ====================
-#     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-#     print(f"Using device: {device}")
-#     if torch.cuda.is_available():
-#         print(f"GPU: {torch.cuda.get_device_name(0)}")
-#         print(f"GPU Memory: {torch.cuda.get_device_properties(0).total_memory / 1e9:.2f} GB")
-    
-#     # ==================== Data Preparation ====================
-#     print("\n" + "="*60)
-#     print("Preparing Data")
-#     print("="*60)
-    
-#     # Index and split data
-#     train_df, val_df = prepare_brats_data(
-#         data_roots=config.data_roots,
-#         metadata_path=config.metadata_path,
-#         val_split=config.val_split,
-#         random_state=config.random_seed,
-#     )
-    
-#     # Convert DataFrames to list of dictionaries for MONAI
-#     train_subjects = train_df.to_dict('records')
-#     val_subjects = val_df.to_dict('records')
-    
-#     # Create data loaders
-#     train_loader, val_loader = create_data_loaders(
-#         train_subjects=train_subjects,
-#         val_subjects=val_subjects,
-#         batch_size=config.batch_size,
-#         num_workers=config.num_workers,
-#         cache_rate=config.cache_rate,
-#         augmented=config.use_augmentation,
-#         spacing=config.spacing,
-#         roi_size=config.roi_size,
-#     )
-    
-#     print(f"Train batches: {len(train_loader)}")
-#     print(f"Val batches: {len(val_loader)}")
-    
-#     # ==================== Model Creation ====================
-#     print("\n" + "="*60)
-#     print("Creating Model")
-#     print("="*60)
-    
-#     model = create_model(
-#         model_name=config.model_name,
-#         in_channels=config.in_channels,
-#         out_channels=config.out_channels,
-#         img_size=config.roi_size,
-#         feature_size=config.feature_size,
-#         use_checkpoint=config.use_checkpoint,
-#     )
-#     model = model.to(device)
-    
-#     print_model_summary(model, model_name="SwinUNETR")
-    
-#     # ==================== Loss Function ====================
-#     loss_fn = create_loss_function(
-#         loss_type=config.loss_type,
-#         include_background=config.include_background,
-#     )
-    
-#     # ==================== Optimizer & Scheduler ====================
-#     optimizer = create_optimizer(model, config)
-#     scheduler = create_scheduler(optimizer, config, config.num_epochs)
-    
-#     # ==================== WandB Setup ====================
-#     wandb_run = setup_wandb(config, model_type="augmented" if config.use_augmentation else "base")
-    
-#     # ==================== Trainer Creation ====================
-#     trainer = create_trainer(
-#         model=model,
-#         optimizer=optimizer,
-#         loss_fn=loss_fn,
-#         device=device,
-#         scheduler=scheduler,
-#         use_amp=config.use_amp,
-#         accumulation_steps=config.accumulation_steps,
-#         max_grad_norm=config.max_grad_norm,
-#         use_wandb=config.use_wandb,
-#         wandb_run=wandb_run,
-#     )
-    
-#     # ==================== Resume from Checkpoint (if specified) ====================
-#     start_epoch = 0
-#     if args.resume_from:
-#         from utils import load_checkpoint
-#         checkpoint_data = load_checkpoint(
-#             checkpoint_path=args.resume_from,
-#             model=model,
-#             optimizer=optimizer,
-#             device=device,
-#         )
-#         start_epoch = checkpoint_data.get("epoch", 0)
-#         print(f"Resuming from epoch {start_epoch}")
-    
-#     # ==================== Training ====================
-#     print("\n" + "="*60)
-#     print("Starting Training")
-#     print("="*60 + "\n")
-    
-#     history = trainer.train(
-#         train_loader=train_loader,
-#         val_loader=val_loader,
-#         num_epochs=config.num_epochs,
-#         checkpoint_dir=config.checkpoint_dir,
-#         val_interval=config.val_interval,
-#         checkpoint_interval=config.checkpoint_interval,
-#         start_epoch=start_epoch,
-#     )
-    
-#     # ==================== Finalization ====================
-#     if wandb_run is not None:
-#         wandb_run.finish()
-    
-#     print("\n✓ Training completed successfully!")
-#     print(f"Best model saved in: {config.checkpoint_dir}")
-
 def main(args):
     """
     Main training function that orchestrates the entire pipeline.
@@ -634,7 +476,6 @@ def main(args):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Using device: {device}")
 
-    # Enable H100-specific CUDA optimizations
     if device.type == "cuda":
         torch.backends.cuda.matmul.allow_tf32 = True
         torch.backends.cudnn.allow_tf32 = True

@@ -4,7 +4,7 @@ Data Handling for BraTS 2024 Brain Tumor Segmentation
 This module does three main things:
 
 1. Index BraTS-style directories into a pandas DataFrame
-   - Finds T1, T1c, T2, FLAIR (T2-FLAIR) and segmentation masks
+   - Finds T1, T1c, T2, T2-FLAIR and segmentation masks
    - Produces rows like:
        {
          "subject_id": "BraTS-GLI-00005-100",
@@ -196,11 +196,9 @@ def _build_subject_row(
     Returns None if required files are missing.
     """
     base_path = str(base_path)
-    # Strip suffix "-t1n.nii.gz"
     if base_path.endswith("-t1n.nii.gz"):
         prefix = base_path[: -len("-t1n.nii.gz")]
     else:
-        # Unexpected naming – skip
         return None
 
     subject_id = os.path.basename(prefix)
@@ -300,7 +298,6 @@ def prepare_brats_data(
 
     all_df = pd.concat(dfs, ignore_index=True)
 
-    # Optional: merge metadata if available
     if metadata_path is not None and os.path.exists(metadata_path):
         try:
             meta = pd.read_csv(metadata_path)

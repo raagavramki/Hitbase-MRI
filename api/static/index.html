@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BraTS DICOM Viewer - Patient Selector</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+
+        .container {
+            background: white;
+            border-radius: 16px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            padding: 40px;
+            max-width: 600px;
+            width: 100%;
+        }
+
+        h1 {
+            color: #333;
+            margin-bottom: 10px;
+            font-size: 28px;
+        }
+
+        .subtitle {
+            color: #666;
+            margin-bottom: 30px;
+            font-size: 14px;
+        }
+
+        .form-group {
+            margin-bottom: 20px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 8px;
+            color: #555;
+            font-weight: 600;
+            font-size: 14px;
+        }
+
+        select, input {
+            width: 100%;
+            padding: 12px 16px;
+            border: 2px solid #e0e0e0;
+            border-radius: 8px;
+            font-size: 15px;
+            transition: border-color 0.3s;
+        }
+
+        select:focus, input:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+
+        .button-group {
+            display: flex;
+            gap: 12px;
+            margin-top: 30px;
+        }
+
+        button {
+            flex: 1;
+            padding: 14px 24px;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 20px rgba(102, 126, 234, 0.4);
+        }
+
+        .btn-primary:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .btn-secondary {
+            background: #f5f5f5;
+            color: #333;
+        }
+
+        .btn-secondary:hover {
+            background: #e0e0e0;
+        }
+
+        .status {
+            margin-top: 20px;
+            padding: 16px;
+            border-radius: 8px;
+            font-size: 14px;
+            display: none;
+        }
+
+        .status.success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+            display: block;
+        }
+
+        .status.error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+            display: block;
+        }
+
+        .status.loading {
+            background: #d1ecf1;
+            color: #0c5460;
+            border: 1px solid #bee5eb;
+            display: block;
+        }
+
+        .info-box {
+            background: #e7f3ff;
+            border-left: 4px solid #667eea;
+            padding: 16px;
+            margin-bottom: 24px;
+            border-radius: 4px;
+            font-size: 14px;
+            color: #333;
+        }
+
+        .stats {
+            display: flex;
+            justify-content: space-between;
+            margin-top: 20px;
+            padding-top: 20px;
+            border-top: 1px solid #e0e0e0;
+        }
+
+        .stat-item {
+            text-align: center;
+        }
+
+        .stat-value {
+            font-size: 24px;
+            font-weight: 700;
+            color: #667eea;
+        }
+
+        .stat-label {
+            font-size: 12px;
+            color: #888;
+            margin-top: 4px;
+        }
+
+        .loading-spinner {
+            display: inline-block;
+            width: 16px;
+            height: 16px;
+            border: 3px solid rgba(255, 255, 255, 0.3);
+            border-radius: 50%;
+            border-top-color: white;
+            animation: spin 0.8s linear infinite;
+            margin-left: 8px;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .search-box {
+            margin-bottom: 12px;
+        }
+
+        .patient-count {
+            font-size: 12px;
+            color: #888;
+            margin-top: 8px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🧠 BraTS DICOM Viewer</h1>
+        <p class="subtitle">Brain Tumor Segmentation Visualization</p>
+
+        <div class="info-box">
+            <strong>How it works:</strong>
+            <ol style="margin-left: 20px; margin-top: 8px;">
+                <li>Select a patient from the dropdown</li>
+                <li>Click "Load Study in OHIF"</li>
+                <li>View MRI modalities with segmentation overlay</li>
+            </ol>
+        </div>
+
+        <div class="form-group">
+            <label for="patientSearch">Search Patients</label>
+            <input
+                type="text"
+                id="patientSearch"
+                placeholder="Type patient ID to search..."
+                autocomplete="off"
+            />
+        </div>
+
+        <div class="form-group">
+            <label for="patientSelect">Select Patient</label>
+            <select id="patientSelect" size="8">
+                <option value="">Loading patients...</option>
+            </select>
+            <div class="patient-count" id="patientCount"></div>
+        </div>
+
+        <div class="button-group">
+            <button class="btn-secondary" onclick="refreshPatients()">
+                🔄 Refresh
+            </button>
+            <button class="btn-primary" id="loadButton" onclick="loadStudy()" disabled>
+                📊 Load Study in OHIF
+            </button>
+        </div>
+
+        <div class="status" id="status"></div>
+
+        <div class="stats">
+            <div class="stat-item">
+                <div class="stat-value" id="totalPatients">-</div>
+                <div class="stat-label">Total Patients</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-value" id="cachedPatients">-</div>
+                <div class="stat-label">Cached</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let allPatients = [];
+        let filteredPatients = [];
+
+        // Load patients on page load
+        window.addEventListener('DOMContentLoaded', () => {
+            loadPatients();
+            loadCacheStats();
+        });
+
+        // Search functionality
+        document.getElementById('patientSearch').addEventListener('input', (e) => {
+            const searchTerm = e.target.value.toLowerCase();
+            filteredPatients = allPatients.filter(p => p.toLowerCase().includes(searchTerm));
+            populatePatientList(filteredPatients);
+        });
+
+        // Enable load button when patient selected
+        document.getElementById('patientSelect').addEventListener('change', (e) => {
+            const loadButton = document.getElementById('loadButton');
+            loadButton.disabled = !e.target.value;
+        });
+
+        async function loadPatients() {
+            try {
+                const response = await fetch('/api/patients');
+                const data = await response.json();
+
+                allPatients = data.patients;
+                filteredPatients = allPatients;
+
+                populatePatientList(filteredPatients);
+
+                document.getElementById('totalPatients').textContent = data.count;
+            } catch (error) {
+                showStatus('Error loading patients: ' + error.message, 'error');
+            }
+        }
+
+        function populatePatientList(patients) {
+            const select = document.getElementById('patientSelect');
+            const countDiv = document.getElementById('patientCount');
+
+            select.innerHTML = '';
+
+            if (patients.length === 0) {
+                const option = document.createElement('option');
+                option.value = '';
+                option.textContent = 'No patients found';
+                option.disabled = true;
+                select.appendChild(option);
+                countDiv.textContent = 'No matches';
+            } else {
+                patients.forEach(patient => {
+                    const option = document.createElement('option');
+                    option.value = patient;
+                    option.textContent = patient;
+                    select.appendChild(option);
+                });
+
+                const matchText = patients.length === allPatients.length
+                    ? `${patients.length} patients`
+                    : `${patients.length} of ${allPatients.length} patients`;
+                countDiv.textContent = matchText;
+            }
+        }
+
+        async function loadCacheStats() {
+            try {
+                const response = await fetch('/api/cache/status');
+                const data = await response.json();
+                document.getElementById('cachedPatients').textContent = data.cached_patients || 0;
+            } catch (error) {
+                console.error('Failed to load cache stats:', error);
+            }
+        }
+
+        async function loadStudy() {
+            const select = document.getElementById('patientSelect');
+            const patientId = select.value;
+
+            if (!patientId) {
+                showStatus('Please select a patient', 'error');
+                return;
+            }
+
+            const loadButton = document.getElementById('loadButton');
+            const originalText = loadButton.innerHTML;
+            loadButton.innerHTML = 'Converting... <span class="loading-spinner"></span>';
+            loadButton.disabled = true;
+
+            showStatus('Converting NIfTI to DICOM and uploading to Orthanc...', 'loading');
+
+            try {
+                const response = await fetch('/api/request-study', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ patient_id: patientId })
+                });
+
+                if (!response.ok) {
+                    const error = await response.json();
+                    throw new Error(error.detail || 'Failed to load study');
+                }
+
+                const data = await response.json();
+
+                const cacheMsg = data.cached ? ' (from cache)' : ' (newly converted)';
+                showStatus(`✓ Study ready${cacheMsg}. Opening OHIF viewer...`, 'success');
+
+                // Refresh cache stats
+                loadCacheStats();
+
+                // Open OHIF with the study
+                setTimeout(() => {
+                    const ohifUrl = `http://localhost:3000/viewer?StudyInstanceUIDs=${data.study_uid}`;
+                    window.open(ohifUrl, '_blank');
+                    loadButton.innerHTML = originalText;
+                    loadButton.disabled = false;
+                }, 1000);
+
+            } catch (error) {
+                showStatus('Error: ' + error.message, 'error');
+                loadButton.innerHTML = originalText;
+                loadButton.disabled = false;
+            }
+        }
+
+        function refreshPatients() {
+            showStatus('Refreshing patient list...', 'loading');
+            loadPatients();
+            loadCacheStats();
+            setTimeout(() => {
+                showStatus('Patient list refreshed', 'success');
+                setTimeout(() => hideStatus(), 2000);
+            }, 500);
+        }
+
+        function showStatus(message, type) {
+            const statusDiv = document.getElementById('status');
+            statusDiv.textContent = message;
+            statusDiv.className = 'status ' + type;
+        }
+
+        function hideStatus() {
+            const statusDiv = document.getElementById('status');
+            statusDiv.style.display = 'none';
+        }
+    </script>
+</body>
+</html>

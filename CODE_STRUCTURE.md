@@ -39,39 +39,39 @@ code/
          │
          │
          v
-┌────────────────────────────────────────────────────────────┐
+┌─────────────────────────────────────────────────────────────┐
 │                    training.py                              │
 │                 (Core Training Logic)                       │
 │  • Trainer class                                            │
 │  • train_epoch() - forward/backward pass                    │
 │  • validate() - sliding window inference                    │
 │  • train() - full training loop with early stopping         │
-└────────┬──────────────────────┬──────────────────┬─────────┘
-         │                      │                  │
-         v                      v                  v
-┌────────────────┐    ┌──────────────┐    ┌──────────────┐
-│  metrics.py    │    │logging_utils │    │              │
-│• MetricsCalc   │    │• EarlyStopping│    │              │
-│• Dice, HD95    │    │• save_checkpoint│  │              │
-└────────────────┘    │• load_checkpoint│  │              │
-                      │• format_time  │    │              │
-                      └──────────────┘    │              │
+└────────┬──────────────────────┬─────────────────────────────┘
+         │                      │                  
+         v                      v                  
+┌────────────────┐    ┌─────────────────┐    
+│  metrics.py    │    │logging_utils    │    
+│• MetricsCalc   │    │• EarlyStopping  │    
+│• Dice, HD95    │    │• save_checkpoint│  
+└────────────────┘    │• load_checkpoint│  
+                      │• format_time    │    
+                      └─────────────────┘                  
 
 
-┌─────────────────────────────────────────────────────────────┐
+┌──────────────────────────────────────────────────────────────┐
 │                   inference.py                               │
 │                  (Standalone Module)                         │
 │  • BraTSInference class                                      │
 │  • run_inference_from_checkpoint()                           │
 │  • Test-time augmentation (TTA)                              │
-└────────┬──────────────────────┬──────────────────┬──────────┘
+└────────┬──────────────────────┬──────────────────┬───────────┘
          │                      │                  │
          v                      v                  v
-┌────────────────┐    ┌──────────────┐    ┌──────────────┐
+┌────────────────┐    ┌───────────────┐    ┌──────────────┐
 │data_handling.py│    │   models.py   │    │  metrics.py  │
-│• get_base_tfms │    │• get_model_  │    │• post_process│
-│• index_subjects│    │  for_inference│   │              │
-└────────────────┘    └──────────────┘    └──────────────┘
+│• get_base_tfms │    │• get_model_   │    │• post_process│
+│• index_subjects│    │  for_inference│    │              │
+└────────────────┘    └───────────────┘    └──────────────┘
 ```
 
 ---
@@ -364,7 +364,3 @@ All modules are self-contained except:
 - ✓ Proper type hints
 - ✓ Good documentation
 - ✓ Modular, testable design
-
-**All imports are valid and coherent.**
-
-**The ImportError you experienced is due to file sync issues between local and container, not code problems.**

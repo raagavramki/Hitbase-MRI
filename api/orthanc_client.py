@@ -1,0 +1,173 @@
+"""
+Orthanc Client - Interface to Orthanc PACS server
+
+Handles:
+- Uploading DICOM files to Orthanc
+- Querying studies and series
+- Checking if data already exists
+"""
+
+import os
+import requests
+from typing import Optional
+
+
+class OrthancClient:
+    """Simple client for Orthanc PACS server interaction"""
+
+    def __init__(self, base_url: str = "http://localhost:8042"):
+        """
+        Initialize Orthanc client.
+
+        Args:
+            base_url: Base URL of Orthanc server (default: http://localhost:8042)
+        """
+        self.base_url = base_url.rstrip('/')
+        self.dicomweb_url = f"{self.base_url}/dicom-web"
+
+    def upload_dicom_file(self, filepath: str) -> dict:
+        """
+        Upload a single DICOM file to Orthanc.
+
+        Args:
+            filepath: Path to DICOM file
+
+        Returns:
+            Response from Orthanc with instance details
+        """
+        with open(filepath, 'rb') as f:
+            files = {'file': f}
+            response = requests.post(
+                f"{self.base_url}/instances",
+                files=files
+            )
+            response.raise_for_status()
+            return response.json()
+
+    def upload_dicom_directory(self, directory: str) -> dict:
+        """
+        Upload all DICOM files from a directory to Orthanc.
+
+        Args:
+            directory: Path to directory containing DICOM files
+
+        Returns:
+            Dictionary with upload statistics
+        """
+        uploaded = 0
+        errors = 0
+
+        dcm_files = [f for f in os.listdir(directory) if f.endswith('.dcm')]
+
+        print(f"Uploading {len(dcm_files)} DICOM files to Orthanc...")
+
+        for filename in dcm_files:
+            filepath = os.path.join(directory, filename)
+            try:
+                self.upload_dicom_file(filepath)
+                uploaded += 1
+            except Exception as e:
+                print(f"  Error uploading {filename}: {e}")
+                errors += 1
+
+        print(f"✓ Upload complete: {uploaded} successful, {errors} errors")
+
+        return {
+            "uploaded": uploaded,
+            "errors": errors,
+            "total": len(dcm_files)
+        }
+
+    def study_exists(self, study_uid: str) -> bool:
+        """
+        Check if a study exists in Orthanc.
+
+        Args:
+            study_uid: Study Instance UID to check
+
+        Returns:
+            True if study exists, False otherwise
+        """
+        try:
+            response = requests.get(f"{self.base_url}/studies/{study_uid}")
+            return response.status_code == 200
+        except:
+            return False
+
+    def get_studies_for_patient(self, patient_id: str) -> list[dict]:
+        """
+        Query studies for a specific patient ID via DICOMweb QIDO-RS.
+
+        Args:
+            patient_id: Patient ID to query
+
+        Returns:
+            List of study metadata dictionaries
+        """
+        try:
+            response = requests.get(
+                f"{self.dicomweb_url}/studies",
+                params={"PatientID": patient_id}
+            )
+            response.raise_for_status()
+            return response.json()
+        except Exception as e:
+            print(f"Error querying patient {patient_id}: {e}")
+            return []
+
+    def get_all_patients(self) -> list[str]:
+        """
+        Get list of all patient IDs in Orthanc.
+
+        Returns:
+            List of patient IDs
+        """
+        try:
+            response = requests.get(f"{self.base_url}/patients")
+            response.raise_for_status()
+            patient_ids = []
+
+            for patient_uuid in response.json():
+                patient_info = requests.get(f"{self.base_url}/patients/{patient_uuid}")
+                patient_info.raise_for_status()
+                patient_data = patient_info.json()
+                if 'MainDicomTags' in patient_data:
+                    patient_id = patient_data['MainDicomTags'].get('PatientID', '')
+                    if patient_id:
+                        patient_ids.append(patient_id)
+
+            return patient_ids
+        except Exception as e:
+            print(f"Error fetching patients: {e}")
+            return []
+
+    def delete_study(self, study_uid: str) -> bool:
+        """
+        Delete a study from Orthanc (useful for testing).
+
+        Args:
+            study_uid: Study Instance UID to delete
+
+        Returns:
+            True if deleted successfully, False otherwise
+        """
+        try:
+            response = requests.delete(f"{self.base_url}/studies/{study_uid}")
+            response.raise_for_status()
+            return True
+        except Exception as e:
+            print(f"Error deleting study {study_uid}: {e}")
+            return False
+
+    def health_check(self) -> bool:
+        """
+        Check if Orthanc server is reachable.
+
+        Returns:
+            True if server is healthy, False otherwise
+        """
+        try:
+            response = requests.get(f"{self.base_url}/system")
+            return response.status_code == 200
+        except:
+            return False

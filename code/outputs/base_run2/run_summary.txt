@@ -1,0 +1,47 @@
+======================================================================
+Experiment Summary
+======================================================================
+Experiment Name: base_run2
+Execution Date: Fri Nov  7 01:45:49 UTC 2025
+
+--- Configuration ---
+Training Config: base
+Hardware Profile: auto-detected
+Epochs: 300
+
+--- Output Locations ---
+Checkpoints: ./outputs/base_run2/checkpoints
+Training History: ./outputs/base_run2/checkpoints/training_history.csv
+Inference Outputs: ./outputs/base_run2/inference_outputs
+Terminal Log: ./outputs/base_run2/terminal_log.txt
+
+--- Files Generated ---
+total 17G
+-rw-rw-r-- 1 root root 720M Nov  7 00:04 best_model.pth
+-rw-rw-r-- 1 root root 720M Nov  6 19:26 epoch_005.pth
+-rw-rw-r-- 1 root root 720M Nov  6 19:44 epoch_010.pth
+-rw-rw-r-- 1 root root 720M Nov  6 20:02 epoch_015.pth
+-rw-rw-r-- 1 root root 720M Nov  6 20:21 epoch_020.pth
+-rw-rw-r-- 1 root root 720M Nov  6 20:39 epoch_025.pth
+-rw-rw-r-- 1 root root 720M Nov  6 20:57 epoch_030.pth
+-rw-rw-r-- 1 root root 720M Nov  6 21:15 epoch_035.pth
+-rw-rw-r-- 1 root root 720M Nov  6 21:33 epoch_040.pth
+-rw-rw-r-- 1 root root 720M Nov  6 21:51 epoch_045.pth
+-rw-rw-r-- 1 root root 720M Nov  6 22:09 epoch_050.pth
+-rw-rw-r-- 1 root root 720M Nov  6 22:27 epoch_055.pth
+-rw-rw-r-- 1 root root 720M Nov  6 22:45 epoch_060.pth
+-rw-rw-r-- 1 root root 720M Nov  6 23:03 epoch_065.pth
+-rw-rw-r-- 1 root root 720M Nov  6 23:21 epoch_070.pth
+-rw-rw-r-- 1 root root 720M Nov  6 23:39 epoch_075.pth
+-rw-rw-r-- 1 root root 720M Nov  6 23:57 epoch_080.pth
+-rw-rw-r-- 1 root root 720M Nov  7 00:15 epoch_085.pth
+-rw-rw-r-- 1 root root 720M Nov  7 00:33 epoch_090.pth
+-rw-rw-r-- 1 root root 720M Nov  7 00:51 epoch_095.pth
+-rw-rw-r-- 1 root root 720M Nov  7 01:09 epoch_100.pth
+-rw-rw-r-- 1 root root 720M Nov  7 01:26 epoch_105.pth
+-rw-rw-r-- 1 root root 720M Nov  7 01:34 final_model.pth
+-rw-rw-r-- 1 root root 720M Nov  7 01:34 last_model.pth
+-rw-rw-r-- 1 root root 6.5K Nov  7 01:34 training_history.csv
+
+Inference outputs: 188 files
+======================================================================

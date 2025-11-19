@@ -62,7 +62,7 @@ class Trainer:
         max_grad_norm: Optional[float] = None,
         use_wandb: bool = False,
         wandb_run=None,
-        amp_dtype: torch.dtype = torch.float16,  # <-- ADD THIS (default to FP16)
+        amp_dtype: torch.dtype = torch.float16, 
     ):
         """
         Initialize the trainer.
@@ -85,7 +85,7 @@ class Trainer:
         self.loss_fn = loss_fn
         self.device = device
         self.scheduler = scheduler
-        self.scaler = scaler if scaler is not None else GradScaler()
+        self.scaler = scaler if scaler is not None else torch.amp.GradScaler("cuda")
         self.accumulation_steps = accumulation_steps
         self.max_grad_norm = max_grad_norm
         self.use_wandb = use_wandb
@@ -488,16 +488,3 @@ def create_trainer(
     )
 
     return trainer
-
-
-# Example usage
-if __name__ == "__main__":
-    """
-    Test the trainer with dummy data.
-    """
-    print("Testing trainer...")
-    
-    # This would normally come from your data loading pipeline
-    print("✓ Trainer module ready for use!")
-    print("  Use create_trainer() to instantiate a trainer")
-    print("  Call trainer.train() to start training")
