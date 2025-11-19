@@ -1,4 +1,17 @@
-pip install monai nibabel
-pip install numpy pandas scikit-learn
-pip install tqdm
-pip install wandb
+monai 
+nibabel
+numpy 
+pandas 
+scikit-learn
+tqdm
+wandb
+synapseclient
+fastapi
+uvicorn
+matplotlib
+wheel
+setuptools
+pydicom
+twine
+dunamai
+nii2dcm
