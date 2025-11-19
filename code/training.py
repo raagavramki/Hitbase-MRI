@@ -97,7 +97,8 @@ class Trainer:
         # Training history
         self.train_losses = []
         self.val_losses = []
-        self.val_metrics = []
+        self.val_dice = []
+        self.val_hausdorff = []
         self.best_val_metric = 0.0
         self.best_epoch = 0
 
@@ -235,6 +236,7 @@ class Trainer:
         
         val_loss = 0.0
         self.metrics_calc.reset()
+        hd95_values = []
         
         pbar = tqdm(
             val_loader,
@@ -260,10 +262,20 @@ class Trainer:
             val_loss += loss.item()
             
             # Compute metrics (Dice score)
-            metrics = self.metrics_calc(outputs, labels, compute_hausdorff=False)
+            metrics = self.metrics_calc(outputs, labels, compute_hausdorff=True)
+            dice_batch = metrics["dice"]
+            hd95_batch = metrics.get("hausdorff95", None)
+            if hd95_batch is not None:
+                hd95_values.append(hd95_batch)
             
             # Update progress bar
-            pbar.set_postfix({"dice": f"{metrics['dice']:.4f}"})
+            if hd95_batch is not None:
+                pbar.set_postfix({
+                    "dice": f"{dice_batch:.4f}",
+                    "hd95": f"{hd95_batch:.2f}",
+                })
+            else:
+                pbar.set_postfix({"dice": f"{dice_batch:.4f}"})
         
         # Aggregate metrics
         # avg_val_loss = val_loss / len(val_loader)
@@ -278,16 +290,31 @@ class Trainer:
         dice_tensor = dice_result[0] if isinstance(dice_result, tuple) else dice_result
         dice_score = dice_tensor.mean().item()
 
-        self.metrics_calc.reset()
+        if hd95_values:
+            # mean over batches (each batch is already averaged over subjects/classes)
+            val_hausdorff = float(np.mean(hd95_values))
 
+        else:
+            # Fallback: aggregate directly from the MONAI metric
+            hausdorff_result = self.metrics_calc.hausdorff_metric.aggregate()
+            hausdorff_tensor = (
+                hausdorff_result[0]
+                if isinstance(hausdorff_result, tuple)
+                else hausdorff_result
+            )
+            val_hausdorff = hausdorff_tensor.mean().item()
+
+        self.metrics_calc.reset()
         
         # Store in history
         self.val_losses.append(avg_val_loss)
-        self.val_metrics.append(dice_score)
+        self.val_dice.append(dice_score)
+        self.val_hausdorff.append(val_hausdorff)
         
         metrics = {
             "val_loss": avg_val_loss,
             "val_dice": dice_score,
+            "val_hausdorff": val_hausdorff,
         }
         
         # Check if this is the best model
@@ -365,6 +392,8 @@ class Trainer:
                 print(f"  Train Loss: {train_metrics['train_loss']:.4f}")
                 print(f"  Val Loss: {val_metrics['val_loss']:.4f}")
                 print(f"  Val Dice: {val_metrics['val_dice']:.4f}")
+                if 'val_hausdorff' in val_metrics:
+                    print(f"  Val HD95: {val_metrics['val_hausdorff']:.2f}")
                 print(f"  Best Dice: {self.best_val_metric:.4f} (Epoch {self.best_epoch + 1})")
                 print(f"  LR: {train_metrics['learning_rate']:.6f}")
 
@@ -418,12 +447,13 @@ class Trainer:
             epoch=num_epochs,
             metrics={
                 "train_loss": self.train_losses[-1],
-                "val_dice": self.val_metrics[-1] if self.val_metrics else 0.0,
+                "val_dice": self.val_dice[-1] if self.val_dice else 0.0,
+                "val_hausdorff": self.val_hausdorff[-1] if self.val_hausdorff else 0.0,
             },
             save_dir=checkpoint_dir,
             filename="final_model.pth",
         )
-        
+
         # Print training summary
         total_time = time.time() - start_time
         print(f"\n{'='*60}")
@@ -431,13 +461,13 @@ class Trainer:
         print(f"Total time: {format_time(total_time)}")
         print(f"Best validation Dice: {self.best_val_metric:.4f} at epoch {self.best_epoch + 1}")
         print(f"{'='*60}\n")
-        
+
         return {
             "train_losses": self.train_losses,
             "val_losses": self.val_losses,
-            "val_metrics": self.val_metrics,
+            "val_dice": self.val_dice,
+            "val_hausdorff": self.val_hausdorff,
         }
-
 
 def create_trainer(
     model: nn.Module,

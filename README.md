@@ -35,3 +35,8 @@ https://github.com/BCCL-IIITH/Workshop_Neuroimaging
 https://radiologykey.com/a-walk-through-the-spatial-frequency-domain/
 https://tumourclassification.iarc.who.int/welcome/
 https://docs.monai.io/en/stable/networks.html
+https://github.com/AGnias47/brats-challenge-cis-5528/tree/main
+https://github.com/orthanc-server/orthanc-setup-samples/tree/master/docker/dicom-association
+https://github.com/tomaroberts/nii2dcm
+https://slicer.readthedocs.io/en/latest/
+https://github.com/Slicer/Slicer

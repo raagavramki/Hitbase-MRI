@@ -621,23 +621,23 @@ def main(args):
 
     with open(csv_path, 'w', newline='') as csvfile:
         writer = csv.writer(csvfile)
-        writer.writerow(['epoch', 'train_loss', 'val_loss', 'val_dice'])
+        writer.writerow(['epoch', 'train_loss', 'val_loss', 'val_dice', 'val_hausdorff'])
 
         # Write data rows
-        for i in range(len(history['train_losses'])):
+        num_epochs_logged = len(history['train_losses'])
+        for i in range(num_epochs_logged):
             epoch = start_epoch + i + 1
             train_loss = history['train_losses'][i]
-            val_loss = (
-                history['val_losses'][i]
-                if i < len(history['val_losses'])
+
+            val_loss = history['val_losses'][i] if i < len(history['val_losses']) else ''
+            val_dice = history['val_dice'][i] if i < len(history['val_dice']) else ''
+            val_hausdorff = (
+                history['val_hausdorff'][i]
+                if 'val_hausdorff' in history and i < len(history['val_hausdorff'])
                 else ''
             )
-            val_dice = (
-                history['val_metrics'][i]
-                if i < len(history['val_metrics'])
-                else ''
-            )
-            writer.writerow([epoch, train_loss, val_loss, val_dice])
+
+            writer.writerow([epoch, train_loss, val_loss, val_dice, val_hausdorff])
 
     print(f"\n✓ Training history saved to: {csv_path}")
 
