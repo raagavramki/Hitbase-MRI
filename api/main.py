@@ -251,6 +251,9 @@ async def request_study(request: StudyRequest):
 
         if upload_result["errors"] > 0:
             print(f"Warning: {upload_result['errors']} files failed to upload")
+            # Print first few error details
+            if "error_details" in upload_result and upload_result["error_details"]:
+                print(f"First error: {upload_result['error_details'][0]}")
 
         return StudyResponse(
             **result,
@@ -261,6 +264,9 @@ async def request_study(request: StudyRequest):
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
+        import traceback
+        print(f"ERROR during conversion: {str(e)}")
+        print(traceback.format_exc())
         raise HTTPException(status_code=500, detail=f"Conversion failed: {str(e)}")
 
 

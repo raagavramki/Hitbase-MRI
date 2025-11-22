@@ -370,12 +370,25 @@
                 loadCacheStats();
 
                 // Open OHIF with the study
-                setTimeout(() => {
-                    const ohifUrl = `http://localhost:3010/viewer?StudyInstanceUIDs=${data.study_uid}`;
-                    window.open(ohifUrl, '_blank');                    
-                    loadButton.innerHTML = originalText;
-                    loadButton.disabled = false;
-                }, 1000);
+                // setTimeout(() => {
+                //     const ohifUrl = `http://localhost:3010/viewer?StudyInstanceUIDs=${data.study_uid}`;
+                //     window.open(ohifUrl, '_blank');                    
+                //     loadButton.innerHTML = originalText;
+                //     loadButton.disabled = false;
+                // }, 1000);
+                // Open OHIF with the study, using URL-mode (no window.config)
+                    setTimeout(() => {
+                        const dicomwebRoot = encodeURIComponent('http://localhost:8080/dicom-web');
+                        const studyUID = encodeURIComponent(data.study_uid);
+
+                        const ohifUrl =
+                            `http://localhost:3010/viewer?url=${dicomwebRoot}&StudyInstanceUIDs=${studyUID}`;
+
+                        window.open(ohifUrl, '_blank');
+                        loadButton.innerHTML = originalText;
+                        loadButton.disabled = false;
+                    }, 1000);
+
 
             } catch (error) {
                 showStatus('Error: ' + error.message, 'error');

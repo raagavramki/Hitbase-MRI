@@ -63,6 +63,8 @@ class Trainer:
         use_wandb: bool = False,
         wandb_run=None,
         amp_dtype: torch.dtype = torch.float16, 
+        hd95_epoch_interval: int = 15,
+        hd95_max_batches: Optional[int] = 8,
     ):
         """
         Initialize the trainer.
@@ -102,7 +104,10 @@ class Trainer:
         self.best_val_metric = 0.0
         self.best_epoch = 0
 
-        self.amp_dtype = amp_dtype  # <-- ADD THIS
+        self.amp_dtype = amp_dtype  
+        self.hd95_epoch_interval = hd95_epoch_interval
+        self.hd95_max_batches = hd95_max_batches
+
     
     def train_epoch(
         self,
@@ -211,6 +216,8 @@ class Trainer:
         roi_size: tuple[int, int, int] = (128, 128, 128),
         overlap: float = 0.5,
         early_stopping: Optional[EarlyStopping] = None,
+        compute_hd95: bool = True,
+        max_hd95_batches: Optional[int] = None,
     ) -> dict[str, float]:
         """
         Validate the model on validation data.
@@ -245,7 +252,7 @@ class Trainer:
             leave=False,
         )
         
-        for batch_data in pbar:
+        for batch_idx, batch_data in enumerate(pbar):
             images = batch_data["image"].to(self.device)
             labels = batch_data["seg"].to(self.device)
             
@@ -261,16 +268,20 @@ class Trainer:
             # Compute loss
             loss = self.loss_fn(outputs, labels)
             val_loss += loss.item()
+
+            compute_hd95_batch = compute_hd95 and (
+                max_hd95_batches is None or batch_idx < max_hd95_batches
+            )
             
             # Compute metrics (Dice score)
-            metrics = self.metrics_calc(outputs, labels, compute_hausdorff=True)
+            metrics = self.metrics_calc(outputs, labels, compute_hausdorff=compute_hd95_batch)
             dice_batch = metrics["dice"]
             hd95_batch = metrics.get("hausdorff95", None)
             if hd95_batch is not None:
                 hd95_values.append(hd95_batch)
             
             # Update progress bar
-            if hd95_batch is not None:
+            if compute_hd95_batch and hd95_batch is not None:
                 pbar.set_postfix({
                     "dice": f"{dice_batch:.4f}",
                     "hd95": f"{hd95_batch:.2f}",
@@ -291,32 +302,40 @@ class Trainer:
         dice_tensor = dice_result[0] if isinstance(dice_result, tuple) else dice_result
         dice_score = dice_tensor.mean().item()
 
-        if hd95_values:
-            # mean over batches (each batch is already averaged over subjects/classes)
-            val_hausdorff = float(np.mean(hd95_values))
+        if compute_hd95:
+            if hd95_values:
+                # mean over batches (each batch is already averaged over subjects/classes)
+                val_hausdorff = float(np.mean(hd95_values))
 
-        else:
-            # Fallback: aggregate directly from the MONAI metric
-            hausdorff_result = self.metrics_calc.hausdorff_metric.aggregate()
-            hausdorff_tensor = (
-                hausdorff_result[0]
-                if isinstance(hausdorff_result, tuple)
-                else hausdorff_result
-            )
-            val_hausdorff = hausdorff_tensor.mean().item()
+            else:
+                # Fallback: aggregate directly from the MONAI metric
+                hausdorff_result = self.metrics_calc.hausdorff_metric.aggregate()
+                hausdorff_tensor = (
+                    hausdorff_result[0]
+                    if isinstance(hausdorff_result, tuple)
+                    else hausdorff_result
+                )
+                val_hausdorff = hausdorff_tensor.mean().item()
 
         self.metrics_calc.reset()
         
         # Store in history
         self.val_losses.append(avg_val_loss)
         self.val_dice.append(dice_score)
-        self.val_hausdorff.append(val_hausdorff)
+        if compute_hd95:
+            self.val_hausdorff.append(val_hausdorff)
         
-        metrics = {
-            "val_loss": avg_val_loss,
-            "val_dice": dice_score,
-            "val_hausdorff": val_hausdorff,
-        }
+        if compute_hd95:
+            metrics = {
+                "val_loss": avg_val_loss,
+                "val_dice": dice_score,
+                "val_hausdorff": val_hausdorff,
+            }
+        else:
+            metrics = {
+                "val_loss": avg_val_loss,
+                "val_dice": dice_score,
+            }
         
         # Check if this is the best model
         if early_stopping is not None:
@@ -389,9 +408,27 @@ class Trainer:
             # Train for one epoch
             train_metrics = self.train_epoch(train_loader, epoch)
             
-            # Validation
+            # # Validation
+            # if (epoch + 1) % val_interval == 0:
+            #     val_metrics = self.validate(val_loader, epoch, early_stopping=early_stopping)
+            
             if (epoch + 1) % val_interval == 0:
-                val_metrics = self.validate(val_loader, epoch, early_stopping=early_stopping)
+                # Decide if we compute HD95 this validation epoch
+                if self.hd95_epoch_interval is None or self.hd95_epoch_interval <= 0:
+                    compute_hd95 = True  # old behavior
+                else:
+                    compute_hd95 = (
+                        ((epoch + 1) % self.hd95_epoch_interval == 0)
+                        or ((epoch + 1) == num_epochs)
+                    )
+
+                val_metrics = self.validate(
+                    val_loader,
+                    epoch,
+                    early_stopping=early_stopping,
+                    compute_hd95=compute_hd95,
+                    max_hd95_batches=self.hd95_max_batches,
+                )
 
                 # Print epoch summary
                 print(f"\nEpoch {epoch + 1}/{num_epochs}")
@@ -487,6 +524,8 @@ def create_trainer(
     max_grad_norm: float = 1.0,
     use_wandb: bool = False,
     wandb_run=None,
+    hd95_epoch_interval: int = 15,
+    hd95_max_batches: Optional[int] = 8,
 ) -> Trainer:
     """
     Factory function to create a trainer with common settings.
@@ -521,6 +560,8 @@ def create_trainer(
         use_wandb=use_wandb,
         wandb_run=wandb_run,
         amp_dtype=amp_dtype,
+        hd95_epoch_interval=hd95_epoch_interval,
+        hd95_max_batches=hd95_max_batches,
     )
 
     return trainer

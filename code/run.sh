@@ -64,10 +64,10 @@ echo "======================================================================"
 # Run training with auto hardware detection
 # Adjust parameters as needed for your setup
 python train.py \
-    --config base \
+    --config aug \
     --profile auto \
     --checkpoint_dir "${CHECKPOINT_DIR}" \
-    --epochs 300 \
+    --epochs 250 \
     2>&1 | tee -a "${LOG_FILE}"
 
 TRAIN_EXIT_CODE=$?

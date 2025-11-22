@@ -8,5 +8,12 @@
 
   "Plugins": ["/usr/local/share/orthanc/plugins"],
 
-  "DicomWeb": { "Enable": true } 
+  "DicomWeb": {
+    "Enable": true,
+    "Root": "/dicom-web/",
+    "EnableWado": true,
+    "WadoRoot": "/wado",
+    "StudiesMetadata": "Full",
+    "SeriesMetadata": "Full"
+  }
 }

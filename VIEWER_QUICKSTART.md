@@ -125,7 +125,7 @@ http://localhost:8000/static/index.html
 | Service | URL | Description |
 |---------|-----|-------------|
 | Patient Selector | http://localhost:8000/static/index.html | Select patients to view |
-| OHIF Viewer | http://localhost:3000 | Medical imaging viewer |
+| OHIF Viewer | http://localhost:3010 | Medical imaging viewer |
 | Orthanc Explorer | http://localhost:8042 | PACS server interface |
 | API Docs | http://localhost:8000/docs | Interactive API documentation |
 
@@ -371,7 +371,7 @@ curl http://localhost:8000/api/cache/status
 
 Open study directly in OHIF (if Study UID known):
 ```
-http://localhost:3000/viewer?StudyInstanceUIDs=1.2.826.0.1.3680043.8.498.abc123...
+http://localhost:3010/viewer?StudyInstanceUIDs=1.2.826.0.1.3680043.8.498.abc123...
 ```
 
 ### Orthanc CLI

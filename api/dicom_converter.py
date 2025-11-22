@@ -32,24 +32,35 @@ def generate_study_uid(patient_id: str) -> str:
     """
     Generate deterministic Study UID from patient ID.
     Same patient always gets same Study UID.
+
+    DICOM UIDs can only contain digits (0-9) and dots (.).
+    We use pydicom's prefix and add a deterministic numeric suffix.
     """
     hash_obj = hashlib.sha256(f"study_{patient_id}".encode())
-    suffix = hash_obj.hexdigest()[:16]
-    return f"1.2.826.0.1.3680043.8.498.{suffix}"
+    # Convert hash to integer (digits only)
+    hash_int = int.from_bytes(hash_obj.digest()[:8], byteorder='big')
+    # Use pydicom's UID prefix and add our deterministic suffix
+    return f"1.2.826.0.1.3680043.8.498.{hash_int}"
 
 
 def generate_series_uid(patient_id: str, series_number: int) -> str:
-    """Generate deterministic Series UID"""
+    """
+    Generate deterministic Series UID.
+    DICOM UIDs can only contain digits (0-9) and dots (.).
+    """
     hash_obj = hashlib.sha256(f"series_{patient_id}_{series_number}".encode())
-    suffix = hash_obj.hexdigest()[:16]
-    return f"1.2.826.0.1.3680043.8.498.{suffix}"
+    hash_int = int.from_bytes(hash_obj.digest()[:8], byteorder='big')
+    return f"1.2.826.0.1.3680043.8.498.{hash_int}"
 
 
 def generate_frame_of_reference_uid(patient_id: str) -> str:
-    """Generate FrameOfReference UID - MUST be same for all series of one patient"""
+    """
+    Generate FrameOfReference UID - MUST be same for all series of one patient.
+    DICOM UIDs can only contain digits (0-9) and dots (.).
+    """
     hash_obj = hashlib.sha256(f"frame_{patient_id}".encode())
-    suffix = hash_obj.hexdigest()[:16]
-    return f"1.2.826.0.1.3680043.8.498.{suffix}"
+    hash_int = int.from_bytes(hash_obj.digest()[:8], byteorder='big')
+    return f"1.2.826.0.1.3680043.8.498.{hash_int}"
 
 
 # ==================== Geometry Extraction ====================
@@ -172,14 +183,16 @@ def nifti_to_dicom_series(
         ds.StudyInstanceUID = study_uid
         ds.StudyDate = datetime.now().strftime("%Y%m%d")
         ds.StudyTime = datetime.now().strftime("%H%M%S")
-        ds.StudyID = patient_id
+        # StudyID has max length 16 (VR: SH), truncate if needed
+        ds.StudyID = patient_id[:16] if len(patient_id) > 16 else patient_id
         ds.AccessionNumber = ""
         ds.ReferringPhysicianName = ""
 
         # Series module
         ds.SeriesInstanceUID = series_uid
         ds.SeriesNumber = series_number
-        ds.SeriesDescription = series_description
+        # SeriesDescription has max length 64 (VR: LO), but keep it short
+        ds.SeriesDescription = series_description[:64] if len(series_description) > 64 else series_description
         ds.Modality = "MR"
 
         # Frame of Reference
@@ -454,14 +467,19 @@ def convert_patient_to_dicom(
     if has_seg:
         print(f"  Converting segmentation...")
         seg_output_path = os.path.join(patient_output_dir, "segmentation.dcm")
-        create_dicom_seg(
-            seg_nifti_path=seg_path,
-            patient_id=patient_id,
-            study_uid=study_uid,
-            frame_of_reference_uid=frame_of_reference_uid,
-            reference_dicom_dir=patient_output_dir,
-            output_path=seg_output_path
-        )
+        try:
+            create_dicom_seg(
+                seg_nifti_path=seg_path,
+                patient_id=patient_id,
+                study_uid=study_uid,
+                frame_of_reference_uid=frame_of_reference_uid,
+                reference_dicom_dir=patient_output_dir,
+                output_path=seg_output_path
+            )
+        except Exception as e:
+            print(f"  WARNING: Segmentation conversion failed: {e}")
+            print(f"  Continuing without segmentation...")
+            has_seg = False  # Mark as no segmentation since it failed
 
     print(f"✓ Conversion complete for {patient_id}")
 

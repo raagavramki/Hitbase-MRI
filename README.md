@@ -40,3 +40,9 @@ https://github.com/orthanc-server/orthanc-setup-samples/tree/master/docker/dicom
 https://github.com/tomaroberts/nii2dcm
 https://slicer.readthedocs.io/en/latest/
 https://github.com/Slicer/Slicer
+
+- Epoch 74: Dice: 0.777493953704834+ HD95: 3.4005855917930603 (Best Model so far)
+
+vs. 
+
+- Epoch 75: Dice: 0.7769311666488647+ HD95: 2.7992707192897797

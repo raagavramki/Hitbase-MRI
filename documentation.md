@@ -1010,7 +1010,7 @@ docker-compose up -d
 
 This starts:
 - **Orthanc PACS**: http://localhost:8042
-- **OHIF Viewer**: http://localhost:3000
+- **OHIF Viewer**: http://localhost:3010
 
 #### 6. Verify Installation
 

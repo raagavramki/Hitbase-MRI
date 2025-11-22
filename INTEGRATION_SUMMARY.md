@@ -32,7 +32,7 @@ A complete, barebones system for converting BraTS NIfTI brain tumor segmentation
          │
          ↓
 ┌─────────────────────────────────────┐
-│  OHIF Viewer (localhost:3000)       │
+│  OHIF Viewer (localhost:3010)       │
 │  - MR series display                │
 │  - Segmentation overlay             │
 │  - Color-coded segments             │
@@ -306,7 +306,7 @@ services:
 
 3. OHIF Display
    ↓
-   Redirect to: http://localhost:3000/viewer?StudyInstanceUIDs=1.2.826...
+   Redirect to: http://localhost:3010/viewer?StudyInstanceUIDs=1.2.826...
 
    OHIF queries Orthanc:
       GET /dicom-web/studies?StudyInstanceUID=...

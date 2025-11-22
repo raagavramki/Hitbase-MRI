@@ -13,7 +13,7 @@ docker-compose up -d
 
 This starts:
 - **Orthanc PACS** at http://localhost:8042
-- **OHIF Viewer** at http://localhost:3000
+- **OHIF Viewer** at http://localhost:3010
 
 ### 2. Install API Dependencies
 

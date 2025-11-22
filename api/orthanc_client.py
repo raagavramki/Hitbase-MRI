@@ -56,6 +56,7 @@ class OrthancClient:
         """
         uploaded = 0
         errors = 0
+        error_details = []
 
         dcm_files = [f for f in os.listdir(directory) if f.endswith('.dcm')]
 
@@ -66,16 +67,26 @@ class OrthancClient:
             try:
                 self.upload_dicom_file(filepath)
                 uploaded += 1
+                if uploaded % 100 == 0:
+                    print(f"  Progress: {uploaded}/{len(dcm_files)} uploaded...")
             except Exception as e:
-                print(f"  Error uploading {filename}: {e}")
                 errors += 1
+                error_msg = str(e)
+                # Only print first few errors to avoid spam
+                if errors <= 3:
+                    print(f"  Error uploading {filename}: {error_msg}")
+                error_details.append({"file": filename, "error": error_msg})
+
+        if errors > 3:
+            print(f"  ... and {errors - 3} more errors (check logs)")
 
         print(f"✓ Upload complete: {uploaded} successful, {errors} errors")
 
         return {
             "uploaded": uploaded,
             "errors": errors,
-            "total": len(dcm_files)
+            "total": len(dcm_files),
+            "error_details": error_details[:10]  # Return first 10 errors
         }
 
     def study_exists(self, study_uid: str) -> bool:
@@ -92,7 +103,7 @@ class OrthancClient:
             studies = r.json()
             return len(studies) > 0
         except Exception as e:
-            print(f"Error checking study {study_uid} in Orthanc: {e}")
+            print(f"Error checking study {study_uid}: {e}")
             return False
 
     def get_studies_for_patient(self, patient_id: str) -> list[dict]:

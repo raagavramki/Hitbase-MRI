@@ -241,10 +241,10 @@ class TrainingConfig:
         self.num_workers = 4  # Number of parallel data loading workers
         self.cache_rate = 0.0  # Fraction of data to cache in RAM (0.0 = no caching)
         self.spacing = (1.0, 1.0, 1.0)  # Target voxel spacing in mm
-        self.roi_size = (96, 96, 96)  # Patch size for training
+        self.roi_size = (128, 128, 128)  # Patch size for training
         
         # ==================== Augmentation Configuration ====================
-        self.use_augmentation = False  # Whether to use advanced augmentations
+        self.use_augmentation = True  # Whether to use advanced augmentations
         
         # ==================== Loss Configuration ====================
         self.loss_type = "dice_ce"  # Combined Dice and Cross-Entropy loss
@@ -257,8 +257,18 @@ class TrainingConfig:
         
         # ==================== Validation Configuration ====================
         self.val_interval = 1  # Validate every N epochs
-        self.val_roi_size = (96, 96, 96)  # Sliding window size for validation
+        self.val_roi_size = (128, 128, 128)  # Sliding window size for validation
         self.val_overlap = 0.5  # Overlap ratio for sliding window
+
+        # ==================== Metric Computation Configuration ====================
+        # How often to compute HD95 (in validation epochs).
+        # Example: 15 -> compute HD95 on epochs 15, 30, 45, ... and the last epoch.
+        # Set <= 0 to compute HD95 on every validation epoch (old behavior).
+        self.hd95_epoch_interval = 15
+
+        # Limit how many validation batches we use for HD95 on a given epoch.
+        # This drastically cuts cost. None = use all batches.
+        self.hd95_max_batches = 8
 
         # ==================== Early Stopping Configuration ====================
         self.use_early_stopping = True  # Enable early stopping to save compute
@@ -267,7 +277,7 @@ class TrainingConfig:
 
         # ==================== Checkpointing Configuration ====================
         self.checkpoint_dir = "./checkpoints"
-        self.checkpoint_interval = 5  # Save periodic checkpoint every N epochs (2-5 recommended)
+        self.checkpoint_interval = 10  # Save periodic checkpoint every N epochs (2-5 recommended)
         
         # ==================== Mixed Precision Configuration ====================
         self.use_amp = True  # Automatic Mixed Precision for faster training
@@ -584,6 +594,8 @@ def main(args):
         max_grad_norm=config.max_grad_norm,
         use_wandb=config.use_wandb,
         wandb_run=wandb_run,
+        hd95_epoch_interval=config.hd95_epoch_interval,
+        hd95_max_batches=config.hd95_max_batches,
     )
     
     # ==================== Resume from Checkpoint (if specified) ====================
