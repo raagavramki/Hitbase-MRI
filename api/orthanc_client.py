@@ -9,8 +9,6 @@ Handles:
 
 import os
 import requests
-from typing import Optional
-
 
 class OrthancClient:
     """Simple client for Orthanc PACS server interaction"""
@@ -37,12 +35,30 @@ class OrthancClient:
         """
         with open(filepath, 'rb') as f:
             files = {'file': f}
+
             response = requests.post(
                 f"{self.base_url}/instances",
-                files=files
+                files=files,
+                timeout=30,
             )
-            response.raise_for_status()
-            return response.json()
+
+            try:
+                response.raise_for_status()
+                if not response.content:
+                    return {"status": "success", "detail": "No content returned (likely duplicate or already exists)"}
+                
+                return response.json()
+            
+            except requests.exceptions.JSONDecodeError:
+                if response.status_code == 200:
+                    return {"status": "success", "detail": "Non-JSON success response"}
+                raise Exception(f"Invalid JSON response: {response.text}")
+            except Exception as e:
+                # Print actual server response for debugging
+                print(f"\n!!! FAILED Upload: {filepath}")
+                print(f"HTTP Status: {response.status_code}")
+                print(f"Orthanc Response Text: {response.text}") 
+                raise e
 
     def upload_dicom_directory(self, directory: str) -> dict:
         """

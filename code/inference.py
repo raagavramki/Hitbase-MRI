@@ -101,7 +101,7 @@ class BraTSInference:
         """
         # Create transform pipeline (same as training, but for inference)
         transform = get_base_transforms(
-            spacing=spacing,
+            spacing=None,
             roi_size=self.roi_size,
             mode="infer"
         )
