@@ -1,3 +1,5 @@
+const ORTHANC_BASE = "https://orthanc-PROJECT_NUMBER.us-central1.run.app"
+
 window.config = {
   routerBasename: '/',        // OHIF served at http://localhost:3010
   extensions: [],

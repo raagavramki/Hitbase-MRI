@@ -14,7 +14,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Copy API code and static assets
 COPY api/main.py api/dicom_converter.py api/orthanc_client.py api/reset_orthanc.py ./ 
 RUN mkdir -p static
-COPY api/index.html ./static/index.html
+COPY api/static/ ./static/
 
 # Demo NIfTI data baked into the image for first deployment
 COPY api/demo_data /app/demo_data
