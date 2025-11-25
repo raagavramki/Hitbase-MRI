@@ -47,3 +47,6 @@ vs.
 
 - Epoch 75: Dice: 0.7769311666488647+ HD95: 2.7992707192897797
 https://orthanc-PROJECT_NUMBER.us-central1.run.app
+
+ohif link
+Service URL: https://ohif-PROJECT_NUMBER.us-central1.run.app
