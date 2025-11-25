@@ -1,414 +1,1381 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>BraTS DICOM Viewer - Patient Selector</title>
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
+  <meta charset="UTF-8">
+  <title>Hitbase MRI · BraTS DICOM Console</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
-        body {
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            min-height: 100vh;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 20px;
-        }
+  <style>
+    :root {
+      --bg-main: #050816;
+      --bg-elevated: #0b1020;
+      --bg-elevated-soft: #111827;
+      --bg-chip: #111827;
+      --border-subtle: #1f2933;
+      --accent: #f4b526;          /* from logo yellow */
+      --accent-soft: rgba(244, 181, 38, 0.12);
+      --accent-strong: #f59e0b;
+      --text-primary: #f9fafb;
+      --text-secondary: #9ca3af;
+      --text-muted: #6b7280;
+      --danger: #f87171;
+      --success: #34d399;
+      --info: #38bdf8;
+      --radius-lg: 16px;
+      --radius-md: 10px;
+      --shadow-soft: 0 24px 60px rgba(0, 0, 0, 0.65);
+      --transition-fast: 150ms ease-out;
+      --transition-med: 220ms ease-out;
+    }
 
-        .container {
-            background: white;
-            border-radius: 16px;
-            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
-            padding: 40px;
-            max-width: 600px;
-            width: 100%;
-        }
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
 
-        h1 {
-            color: #333;
-            margin-bottom: 10px;
-            font-size: 28px;
-        }
+    html, body {
+      height: 100%;
+    }
 
-        .subtitle {
-            color: #666;
-            margin-bottom: 30px;
-            font-size: 14px;
-        }
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+                   Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: radial-gradient(circle at top left, #111827 0, #020617 50%, #000 100%);
+      color: var(--text-primary);
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+      padding: 24px;
+    }
 
-        .form-group {
-            margin-bottom: 20px;
-        }
+    .shell {
+      width: 100%;
+      max-width: 1320px;
+      display: grid;
+      grid-template-columns: 260px minmax(0, 1fr);
+      gap: 20px;
+      background: rgba(3, 7, 18, 0.92);
+      border-radius: 24px;
+      box-shadow: var(--shadow-soft);
+      overflow: hidden;
+      border: 1px solid rgba(148, 163, 184, 0.1);
+      backdrop-filter: blur(18px);
+    }
 
-        label {
-            display: block;
-            margin-bottom: 8px;
-            color: #555;
-            font-weight: 600;
-            font-size: 14px;
-        }
+    /* Sidebar */
 
-        select, input {
-            width: 100%;
-            padding: 12px 16px;
-            border: 2px solid #e0e0e0;
-            border-radius: 8px;
-            font-size: 15px;
-            transition: border-color 0.3s;
-        }
+    .sidebar {
+      background: linear-gradient(180deg, #020617 0%, #020617 35%, #050816 100%);
+      border-right: 1px solid var(--border-subtle);
+      padding: 20px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
 
-        select:focus, input:focus {
-            outline: none;
-            border-color: #667eea;
-        }
+    /* .brand-block {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
 
-        .button-group {
-            display: flex;
-            gap: 12px;
-            margin-top: 30px;
-        }
+    .brand-logo-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
 
-        button {
-            flex: 1;
-            padding: 14px 24px;
-            border: none;
-            border-radius: 8px;
-            font-size: 16px;
-            font-weight: 600;
-            cursor: pointer;
-            transition: all 0.3s;
-        }
+    .brand-logo {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      overflow: hidden;
+      background: #0b1120;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid rgba(148, 163, 184, 0.2);
+    }
 
-        .btn-primary {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-        }
+    .brand-logo img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
 
-        .btn-primary:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 8px 20px rgba(102, 126, 234, 0.4);
-        }
+    .brand-text-main {
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      font-size: 11px;
+      color: var(--text-muted);
+      text-transform: uppercase;
+    }
 
-        .btn-primary:disabled {
-            background: #ccc;
-            cursor: not-allowed;
-            transform: none;
-        }
+    .brand-text-name {
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+    }
 
-        .btn-secondary {
-            background: #f5f5f5;
-            color: #333;
-        }
+    .brand-text-name span:first-child {
+      color: #0f172a;
+    }
 
-        .btn-secondary:hover {
-            background: #e0e0e0;
-        }
+    .brand-text-name span:last-child {
+      color: var(--accent);
+    } */
 
-        .status {
-            margin-top: 20px;
-            padding: 16px;
-            border-radius: 8px;
-            font-size: 14px;
-            display: none;
-        }
+    /* Brand block (clean, full-size logo version) */
+    .brand-block {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
 
-        .status.success {
-            background: #d4edda;
-            color: #155724;
-            border: 1px solid #c3e6cb;
-            display: block;
-        }
+    /* Replace logo circle with full-width logo */
+    .brand-logo-wide {
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+    }
 
-        .status.error {
-            background: #f8d7da;
-            color: #721c24;
-            border: 1px solid #f5c6cb;
-            display: block;
-        }
+    .brand-logo-wide img {
+      max-width: 190px;   /* adjust if you want bigger */
+      height: auto;
+      display: block;
+    }
 
-        .status.loading {
-            background: #d1ecf1;
-            color: #0c5460;
-            border: 1px solid #bee5eb;
-            display: block;
-        }
+    /* Keep your original tagline style */
+    .brand-tagline {
+      font-size: 11px;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
 
-        .info-box {
-            background: #e7f3ff;
-            border-left: 4px solid #667eea;
-            padding: 16px;
-            margin-bottom: 24px;
-            border-radius: 4px;
-            font-size: 14px;
-            color: #333;
-        }
+    .brand-tagline span {
+      color: var(--accent);
+    }
 
-        .stats {
-            display: flex;
-            justify-content: space-between;
-            margin-top: 20px;
-            padding-top: 20px;
-            border-top: 1px solid #e0e0e0;
-        }
 
-        .stat-item {
-            text-align: center;
-        }
+    .brand-tagline {
+      font-size: 11px;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
 
-        .stat-value {
-            font-size: 24px;
-            font-weight: 700;
-            color: #667eea;
-        }
+    .brand-tagline span {
+      color: var(--accent);
+    }
 
-        .stat-label {
-            font-size: 12px;
-            color: #888;
-            margin-top: 4px;
-        }
+    .sidebar-section-title {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.16em;
+      color: var(--text-muted);
+      margin-bottom: 8px;
+    }
 
-        .loading-spinner {
-            display: inline-block;
-            width: 16px;
-            height: 16px;
-            border: 3px solid rgba(255, 255, 255, 0.3);
-            border-radius: 50%;
-            border-top-color: white;
-            animation: spin 0.8s linear infinite;
-            margin-left: 8px;
-        }
+    .sidebar-card {
+      border-radius: 14px;
+      background: radial-gradient(circle at top left,
+                  rgba(248, 250, 252, 0.09) 0,
+                  rgba(15, 23, 42, 0.9) 45%,
+                  #020617 100%);
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      padding: 14px 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
 
-        @keyframes spin {
-            to { transform: rotate(360deg); }
-        }
+    .sidebar-card h3 {
+      font-size: 13px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: #e5e7eb;
+    }
 
-        .search-box {
-            margin-bottom: 12px;
-        }
+    .sidebar-card h3 span.icon {
+      font-size: 16px;
+    }
 
-        .patient-count {
-            font-size: 12px;
-            color: #888;
-            margin-top: 8px;
-        }
-    </style>
+    .sidebar-card p {
+      font-size: 12px;
+      color: var(--text-secondary);
+      line-height: 1.5;
+    }
+
+    .flow-pill {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 4px;
+    }
+
+    .flow-pill-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
+    .flow-pill-row strong {
+      font-weight: 600;
+      color: #e5e7eb;
+    }
+
+    .flow-arrow {
+      font-size: 12px;
+      color: var(--accent);
+    }
+
+    .sidebar-metrics {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .metric-tile {
+      border-radius: 12px;
+      background: rgba(15, 23, 42, 0.95);
+      border: 1px solid rgba(75, 85, 99, 0.7);
+      padding: 10px;
+    }
+
+    .metric-label {
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+    }
+
+    .metric-value {
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--accent);
+      letter-spacing: 0.03em;
+    }
+
+    .metric-sub {
+      font-size: 11px;
+      margin-top: 4px;
+      color: var(--text-secondary);
+    }
+
+    .activity-log {
+      flex: 1;
+      border-radius: 14px;
+      border: 1px solid var(--border-subtle);
+      background: linear-gradient(180deg, #020617 0%, #020617 70%, #020617 100%);
+      padding: 12px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .activity-list {
+      list-style: none;
+      max-height: 220px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+
+    .activity-item {
+      font-size: 11px;
+      color: var(--text-secondary);
+      padding: 6px 6px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+    }
+
+    .activity-item.success {
+      border-color: rgba(34, 197, 94, 0.4);
+      background: linear-gradient(90deg, rgba(34, 197, 94, 0.12), transparent);
+    }
+
+    .activity-item.error {
+      border-color: rgba(239, 68, 68, 0.35);
+      background: linear-gradient(90deg, rgba(239, 68, 68, 0.14), transparent);
+    }
+
+    .activity-item span.badge {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      margin-right: 6px;
+      color: var(--text-muted);
+    }
+
+    .activity-empty {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    /* Main content */
+
+    .main {
+      padding: 20px 22px 20px 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .main-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .main-header-left {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .main-title {
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+    }
+
+    .main-subtitle {
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .environment-pill {
+      padding: 6px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      border: 1px solid rgba(148, 163, 184, 0.4);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(17, 24, 39, 0.9);
+      color: var(--text-secondary);
+    }
+
+    .environment-pill span.dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: #22c55e;
+      box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.24);
+    }
+
+    .content-grid {
+      flex: 1;
+      display: grid;
+      grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+      gap: 16px;
+      min-height: 0;
+    }
+
+    .panel {
+      border-radius: var(--radius-lg);
+      background: radial-gradient(circle at top left,
+        rgba(15, 23, 42, 0.92) 0,
+        rgba(15, 23, 42, 0.96) 40%,
+        #020617 100%);
+      border: 1px solid rgba(55, 65, 81, 0.9);
+      padding: 14px 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-height: 0;
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .panel-header-title {
+      font-size: 13px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.16em;
+      color: #e5e7eb;
+    }
+
+    .panel-header-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .badge-soft {
+      font-size: 11px;
+      padding: 4px 8px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid rgba(245, 158, 11, 0.45);
+      text-transform: uppercase;
+      letter-spacing: 0.11em;
+    }
+
+    /* Search & controls */
+
+    .controls-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 4px;
+    }
+
+    .search-group {
+      position: relative;
+      flex: 1;
+    }
+
+    .search-input {
+      width: 100%;
+      padding: 8px 30px 8px 26px;
+      border-radius: 999px;
+      border: 1px solid rgba(75, 85, 99, 0.8);
+      background: rgba(15, 23, 42, 0.92);
+      color: var(--text-primary);
+      font-size: 13px;
+      outline: none;
+      transition: border-color var(--transition-med),
+                  box-shadow var(--transition-med),
+                  background var(--transition-med);
+    }
+
+    .search-input::placeholder {
+      color: var(--text-muted);
+    }
+
+    .search-input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.35);
+      background: #020617;
+    }
+
+    .search-icon {
+      position: absolute;
+      left: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    .count-pill {
+      font-size: 11px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid rgba(75, 85, 99, 0.9);
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+
+    .pill-highlight {
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    /* Table */
+
+    .table-container {
+      margin-top: 8px;
+      border-radius: 14px;
+      border: 1px solid rgba(55, 65, 81, 0.9);
+      background: rgba(15, 23, 42, 0.98);
+      overflow: hidden;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+
+    .table thead {
+      background: rgba(15, 23, 42, 0.98);
+    }
+
+    .table th,
+    .table td {
+      padding: 8px 10px;
+      text-align: left;
+      border-bottom: 1px solid rgba(31, 41, 55, 0.9);
+      white-space: nowrap;
+    }
+
+    .table th {
+      font-size: 11px;
+      color: var(--text-muted);
+      font-weight: 500;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+    }
+
+    .table tbody tr {
+      cursor: pointer;
+      transition: background var(--transition-fast), transform var(--transition-fast);
+    }
+
+    .table tbody tr:hover {
+      background: rgba(30, 64, 175, 0.45);
+    }
+
+    .table tbody tr.selected {
+      background: linear-gradient(90deg, rgba(245, 158, 11, 0.22), rgba(15, 23, 42, 0.95));
+    }
+
+    .table tbody tr.empty-row td {
+      text-align: center;
+      color: var(--text-muted);
+      font-style: italic;
+    }
+
+    .pill {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      border: 1px solid rgba(148, 163, 184, 0.4);
+      background: var(--bg-chip);
+      color: var(--text-secondary);
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .pill-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+    }
+
+    .pill-dot.green {
+      background: #22c55e;
+    }
+
+    .pill-dot.gray {
+      background: #4b5563;
+    }
+
+    /* Study details panel */
+
+    .detail-body {
+      margin-top: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .detail-section {
+      padding: 10px 10px;
+      border-radius: var(--radius-md);
+      background: rgba(15, 23, 42, 0.95);
+      border: 1px solid rgba(55, 65, 81, 0.9);
+    }
+
+    .detail-section-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+
+    .detail-section-title {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.16em;
+      color: var(--text-muted);
+    }
+
+    .kv-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+
+    .kv-label {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .kv-value {
+      font-size: 12px;
+      color: var(--text-secondary);
+      font-weight: 500;
+      text-align: right;
+    }
+
+    .kv-value.accent {
+      color: var(--accent);
+    }
+
+    .conversion-flow {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 12px;
+    }
+
+    .conversion-node {
+      padding: 4px 8px;
+      border-radius: 999px;
+      border: 1px solid rgba(148, 163, 184, 0.5);
+      background: rgba(15, 23, 42, 1);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
+    .conversion-node span.dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--accent);
+    }
+
+    .conversion-arrow {
+      font-size: 14px;
+      color: var(--accent);
+    }
+
+    .buttons-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 2px;
+    }
+
+    .btn {
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 9px 16px;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: background var(--transition-med),
+                  transform var(--transition-fast),
+                  box-shadow var(--transition-med),
+                  border-color var(--transition-med);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #fbbf24, #f59e0b);
+      color: #111827;
+      box-shadow: 0 14px 40px rgba(245, 158, 11, 0.6);
+      border-color: rgba(234, 179, 8, 0.9);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      transform: translateY(-1px);
+      box-shadow: 0 18px 50px rgba(245, 158, 11, 0.7);
+    }
+
+    .btn-primary:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+      box-shadow: none;
+      transform: none;
+    }
+
+    .btn-ghost {
+      background: transparent;
+      color: var(--text-secondary);
+      border-color: rgba(75, 85, 99, 0.9);
+    }
+
+    .btn-ghost:hover {
+      background: rgba(15, 23, 42, 0.95);
+      transform: translateY(-1px);
+    }
+
+    .btn-icon {
+      font-size: 14px;
+    }
+
+    .hint {
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-top: 4px;
+    }
+
+    /* Status bar */
+
+    .status-bar {
+      margin-top: 6px;
+      border-radius: 999px;
+      padding: 8px 12px;
+      font-size: 12px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      border: 1px solid transparent;
+      background: rgba(15, 23, 42, 0.95);
+      color: var(--text-secondary);
+      min-height: 34px;
+    }
+
+    .status-bar.hidden {
+      display: none;
+    }
+
+    .status-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 999px;
+    }
+
+    .status-bar.loading {
+      border-color: rgba(56, 189, 248, 0.75);
+      background: rgba(15, 23, 42, 1);
+      color: #e0f2fe;
+    }
+
+    .status-bar.loading .status-dot {
+      background: var(--info);
+      box-shadow: 0 0 0 5px rgba(56, 189, 248, 0.25);
+    }
+
+    .status-bar.success {
+      border-color: rgba(34, 197, 94, 0.75);
+      background: rgba(6, 95, 70, 0.9);
+      color: #d1fae5;
+    }
+
+    .status-bar.success .status-dot {
+      background: var(--success);
+      box-shadow: 0 0 0 5px rgba(16, 185, 129, 0.25);
+    }
+
+    .status-bar.error {
+      border-color: rgba(239, 68, 68, 0.8);
+      background: rgba(127, 29, 29, 0.9);
+      color: #fee2e2;
+    }
+
+    .status-bar.error .status-dot {
+      background: var(--danger);
+      box-shadow: 0 0 0 5px rgba(248, 113, 113, 0.3);
+    }
+
+    .spinner {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 2px solid rgba(248, 250, 252, 0.2);
+      border-top-color: #f9fafb;
+      animation: spin 0.7s linear infinite;
+      flex-shrink: 0;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    /* Responsive */
+
+    @media (max-width: 1024px) {
+      body {
+        padding: 12px;
+      }
+
+      .shell {
+        grid-template-columns: 1fr;
+      }
+
+      .sidebar {
+        border-right: none;
+        border-bottom: 1px solid var(--border-subtle);
+      }
+
+      .content-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 640px) {
+      .main-header {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+
+      .controls-row {
+        flex-direction: column;
+        align-items: stretch;
+      }
+
+      .buttons-row {
+        flex-direction: column;
+        align-items: stretch;
+      }
+    }
+  </style>
 </head>
 <body>
-    <div class="container">
-        <h1>🧠 BraTS DICOM Viewer</h1>
-        <p class="subtitle">Brain Tumor Segmentation Visualization</p>
-
-        <div class="info-box">
-            <strong>How it works:</strong>
-            <ol style="margin-left: 20px; margin-top: 8px;">
-                <li>Select a patient from the dropdown</li>
-                <li>Click "Load Study in OHIF"</li>
-                <li>View MRI modalities with segmentation overlay</li>
-            </ol>
-        </div>
-
-        <div class="form-group">
-            <label for="patientSearch">Search Patients</label>
-            <input
-                type="text"
-                id="patientSearch"
-                placeholder="Type patient ID to search..."
-                autocomplete="off"
-            />
-        </div>
-
-        <div class="form-group">
-            <label for="patientSelect">Select Patient</label>
-            <select id="patientSelect" size="8">
-                <option value="">Loading patients...</option>
-            </select>
-            <div class="patient-count" id="patientCount"></div>
-        </div>
-
-        <div class="button-group">
-            <button class="btn-secondary" onclick="refreshPatients()">
-                🔄 Refresh
-            </button>
-            <button class="btn-primary" id="loadButton" onclick="loadStudy()" disabled>
-                📊 Load Study in OHIF
-            </button>
-        </div>
-
-        <div class="status" id="status"></div>
-
-        <div class="stats">
-            <div class="stat-item">
-                <div class="stat-value" id="totalPatients">-</div>
-                <div class="stat-label">Total Patients</div>
-            </div>
-            <div class="stat-item">
-                <div class="stat-value" id="cachedPatients">-</div>
-                <div class="stat-label">Cached</div>
-            </div>
-        </div>
+<div class="shell">
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="brand-block">
+      <div class="brand-logo-wide">
+        <img src="logo.jpg">
+      </div>
     </div>
 
-    <script>
-        // Base URL of OHIF viewer (Cloud Run service). Replace after OHIF is deployed.
-        const OHIF_BASE_URL = 'https://ohif-TO-FILL.run.app';
-        let allPatients = [];
-        let filteredPatients = [];
+    <div>
+      <div class="sidebar-section-title">Pipeline</div>
+      <div class="sidebar-card">
+        <h3>BraTS Tumor Workflow</h3>
+        <p>Convert NIfTI volumes into DICOM series, push to Orthanc, and launch OHIF for interactive review.</p>
+        <div class="flow-pill">
+          <div class="flow-pill-row">
+            <span class="flow-arrow">●</span> Select <strong>BraTS Patient</strong>
+          </div>
+          <div class="flow-pill-row">
+            <span class="flow-arrow">➜</span> NIfTI ➝ DICOM ➝ Orthanc
+          </div>
+          <div class="flow-pill-row">
+            <span class="flow-arrow">➜</span> Open study in <strong>OHIF</strong> with segmentation overlay
+          </div>
+        </div>
+      </div>
+    </div>
 
-        // Load patients on page load
-        window.addEventListener('DOMContentLoaded', () => {
-            loadPatients();
-            loadCacheStats();
-        });
+    <div>
+      <div class="sidebar-section-title">System Metrics</div>
+      <div class="sidebar-metrics">
+        <div class="metric-tile">
+          <div class="metric-label">Patients</div>
+          <div class="metric-value" id="metricTotalPatients">-</div>
+          <div class="metric-sub">Total in registry</div>
+        </div>
+        <div class="metric-tile">
+          <div class="metric-label">Cached</div>
+          <div class="metric-value" id="metricCachedPatients">-</div>
+          <div class="metric-sub">NIfTI→DICOM ready</div>
+        </div>
+      </div>
+    </div>
 
-        // Search functionality
-        document.getElementById('patientSearch').addEventListener('input', (e) => {
-            const searchTerm = e.target.value.toLowerCase();
-            filteredPatients = allPatients.filter(p => p.toLowerCase().includes(searchTerm));
-            populatePatientList(filteredPatients);
-        });
+    <div class="activity-log">
+      <div class="sidebar-section-title">Conversion Activity</div>
+      <ul class="activity-list" id="activityList">
+        <li class="activity-empty" id="activityEmpty">No conversions yet in this session.</li>
+      </ul>
+    </div>
+  </aside>
 
-        // Enable load button when patient selected
-        document.getElementById('patientSelect').addEventListener('change', (e) => {
-            const loadButton = document.getElementById('loadButton');
-            loadButton.disabled = !e.target.value;
-        });
+  <!-- Main -->
+  <main class="main">
+    <header class="main-header">
+      <div class="main-header-left">
+        <div class="main-title">BraTS DICOM Console</div>
+        <div class="main-subtitle">
+          Patient selection, NIfTI→DICOM conversion, and OHIF launch surface.
+        </div>
+      </div>
+      <div class="environment-pill">
+        <span class="dot"></span>
+        <span id="envLabel">Cloud Run · Production</span>
+      </div>
+    </header>
 
-        async function loadPatients() {
-            try {
-                const response = await fetch('/api/patients');
-                const data = await response.json();
+    <section class="content-grid">
+      <!-- Patients panel -->
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <div class="panel-header-title">Patients</div>
+            <div class="panel-header-sub">
+              Search and select a BraTS patient ID to prepare an OHIF-ready study.
+            </div>
+          </div>
+          <div class="badge-soft" id="badgePatients">Loading…</div>
+        </div>
 
-                allPatients = data.patients;
-                filteredPatients = allPatients;
+        <div class="controls-row">
+          <div class="search-group">
+            <input
+              id="patientSearch"
+              class="search-input"
+              type="text"
+              autocomplete="off"
+              placeholder="Search by patient ID (exact or partial)…"
+            />
+          </div>
+          <div class="count-pill" id="patientCountPill">
+            <span class="pill-highlight">0</span> loaded
+          </div>
+        </div>
 
-                populatePatientList(filteredPatients);
+        <div class="table-container">
+          <table class="table">
+            <thead>
+            <tr>
+              <th style="width: 52%;">Patient ID</th>
+              <th style="width: 24%;">Origin</th>
+              <th style="width: 24%;">Status</th>
+            </tr>
+            </thead>
+            <tbody id="patientTableBody">
+            <tr class="empty-row">
+              <td colspan="3">Loading patients…</td>
+            </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
 
-                document.getElementById('totalPatients').textContent = data.count;
-            } catch (error) {
-                showStatus('Error loading patients: ' + error.message, 'error');
-            }
+      <!-- Study / conversion panel -->
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <div class="panel-header-title">Study &amp; Conversion</div>
+            <div class="panel-header-sub" id="studyHeaderSub">
+              No patient selected yet.
+            </div>
+          </div>
+        </div>
+
+        <div class="detail-body">
+          <div class="detail-section">
+            <div class="detail-section-header">
+              <div class="detail-section-title">Selection</div>
+              <span class="pill" id="selectionStatusPill">
+                <span class="pill-dot gray"></span>
+                <span id="selectionStatusText">Idle</span>
+              </span>
+            </div>
+            <div class="kv-row">
+              <div class="kv-label">Patient ID</div>
+              <div class="kv-value accent" id="detailPatientId">—</div>
+            </div>
+            <div class="kv-row">
+              <div class="kv-label">Last conversion</div>
+              <div class="kv-value" id="detailLastConversion">—</div>
+            </div>
+            <div class="kv-row">
+              <div class="kv-label">Cache state</div>
+              <div class="kv-value" id="detailCacheState">Unknown</div>
+            </div>
+          </div>
+
+          <div class="detail-section">
+            <div class="detail-section-header">
+              <div class="detail-section-title">Conversion Path</div>
+            </div>
+            <div class="conversion-flow">
+              <div class="conversion-node">
+                <span class="dot"></span>
+                <span>NIfTI volume<br><small>(BraTS)</small></span>
+              </div>
+              <span class="conversion-arrow">➜</span>
+              <div class="conversion-node">
+                <span class="dot"></span>
+                <span>DICOM series<br><small>(per modality)</small></span>
+              </div>
+              <span class="conversion-arrow">➜</span>
+              <div class="conversion-node">
+                <span class="dot"></span>
+                <span>Orthanc<br><small>DICOM Store</small></span>
+              </div>
+              <span class="conversion-arrow">➜</span>
+              <div class="conversion-node">
+                <span class="dot"></span>
+                <span>OHIF Viewer<br><small>Segmentation overlay</small></span>
+              </div>
+            </div>
+            <div class="buttons-row">
+              <button class="btn btn-primary" id="btnLoadStudy" disabled>
+                <span>Convert &amp; Open in OHIF</span>
+              </button>
+              <button class="btn btn-ghost" id="btnRefresh">
+                <span class="btn-icon">↻</span>
+                <span>Refresh registry</span>
+              </button>
+            </div>
+            <div class="hint">
+              The backend orchestrates NIfTI→DICOM conversion and upload before launching the OHIF URL for the selected study.
+            </div>
+          </div>
+        </div>
+
+        <div class="status-bar hidden" id="statusBar">
+          <div class="status-dot"></div>
+          <div id="statusText"></div>
+        </div>
+      </section>
+    </section>
+  </main>
+</div>
+
+<script>
+  // Adjust if you change where OHIF is hosted
+  const ORTHANC_OHIF_BASE_URL =
+    "https://orthanc-PROJECT_NUMBER.us-central1.run.app/ohif/viewer";
+
+  let allPatients = [];
+  let filteredPatients = [];
+  let selectedPatientId = null;
+  let lastConversionTs = null;
+  let cachedTotal = 0;
+
+  const elements = {
+    patientTableBody: document.getElementById("patientTableBody"),
+    patientSearch: document.getElementById("patientSearch"),
+    patientCountPill: document.getElementById("patientCountPill"),
+    badgePatients: document.getElementById("badgePatients"),
+    metricTotalPatients: document.getElementById("metricTotalPatients"),
+    metricCachedPatients: document.getElementById("metricCachedPatients"),
+    btnLoadStudy: document.getElementById("btnLoadStudy"),
+    btnRefresh: document.getElementById("btnRefresh"),
+    studyHeaderSub: document.getElementById("studyHeaderSub"),
+    selectionStatusPill: document.getElementById("selectionStatusPill"),
+    selectionStatusText: document.getElementById("selectionStatusText"),
+    detailPatientId: document.getElementById("detailPatientId"),
+    detailLastConversion: document.getElementById("detailLastConversion"),
+    detailCacheState: document.getElementById("detailCacheState"),
+    statusBar: document.getElementById("statusBar"),
+    statusText: document.getElementById("statusText"),
+    activityList: document.getElementById("activityList"),
+    activityEmpty: document.getElementById("activityEmpty")
+  };
+
+  window.addEventListener("DOMContentLoaded", () => {
+    wireEvents();
+    refreshAll();
+  });
+
+  function wireEvents() {
+    elements.patientSearch.addEventListener("input", onSearchInput);
+    elements.btnRefresh.addEventListener("click", refreshAll);
+    elements.btnLoadStudy.addEventListener("click", loadStudy);
+  }
+
+  function onSearchInput(e) {
+    const term = e.target.value.trim().toLowerCase();
+    if (!term) {
+      filteredPatients = [...allPatients];
+    } else {
+      filteredPatients = allPatients.filter(id =>
+        id.toLowerCase().includes(term)
+      );
+    }
+    renderPatients();
+  }
+
+  async function refreshAll() {
+    showStatus("Refreshing patient registry and cache state…", "loading");
+    try {
+      await Promise.all([loadPatients(), loadCacheStats()]);
+      showStatus("Registry and cache state refreshed.", "success", 2600);
+    } catch (err) {
+      console.error(err);
+      showStatus("Failed to refresh registry: " + (err.message || err), "error");
+    }
+  }
+
+  async function loadPatients() {
+    elements.badgePatients.textContent = "Loading…";
+    try {
+      const res = await fetch("/api/patients");
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+
+      allPatients = Array.isArray(data.patients) ? data.patients : [];
+      filteredPatients = [...allPatients];
+
+      renderPatients();
+
+      const countText = allPatients.length === 1
+        ? "1 patient"
+        : allPatients.length + " patients";
+      elements.badgePatients.textContent = countText;
+      elements.metricTotalPatients.textContent = data.count ?? allPatients.length;
+    } catch (err) {
+      console.error("Error loading patients:", err);
+      elements.badgePatients.textContent = "Error";
+      elements.patientTableBody.innerHTML =
+        '<tr class="empty-row"><td colspan="3">Failed to load patients.</td></tr>';
+      throw err;
+    }
+  }
+
+  async function loadCacheStats() {
+    try {
+      const res = await fetch("/api/cache/status");
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      cachedTotal = data.cached_patients || 0;
+      elements.metricCachedPatients.textContent = String(cachedTotal);
+    } catch (err) {
+      console.warn("Failed to load cache stats:", err);
+      elements.metricCachedPatients.textContent = "–";
+    }
+  }
+
+  function renderPatients() {
+    const tbody = elements.patientTableBody;
+    tbody.innerHTML = "";
+
+    const total = allPatients.length;
+    const visible = filteredPatients.length;
+
+    elements.patientCountPill.innerHTML =
+      `<span class="pill-highlight">${visible}</span>` +
+      ` visible · ${total} total`;
+
+    if (!visible) {
+      const tr = document.createElement("tr");
+      tr.className = "empty-row";
+      const td = document.createElement("td");
+      td.colSpan = 3;
+      td.textContent = "No patients match this search.";
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+
+    filteredPatients.forEach(id => {
+      const tr = document.createElement("tr");
+      tr.dataset.patientId = id;
+
+      if (id === selectedPatientId) {
+        tr.classList.add("selected");
+      }
+
+      const tdId = document.createElement("td");
+      tdId.textContent = id;
+
+      const tdOrigin = document.createElement("td");
+      tdOrigin.textContent = "BraTS NIfTI";
+
+      const tdStatus = document.createElement("td");
+      const pill = document.createElement("span");
+      pill.className = "pill";
+      const dot = document.createElement("span");
+      dot.className = "pill-dot gray";
+      pill.appendChild(dot);
+      const label = document.createElement("span");
+      label.textContent = "Ready for conversion";
+      pill.appendChild(label);
+      tdStatus.appendChild(pill);
+
+      tr.appendChild(tdId);
+      tr.appendChild(tdOrigin);
+      tr.appendChild(tdStatus);
+
+      tr.addEventListener("click", () => onSelectPatient(id));
+      tbody.appendChild(tr);
+    });
+  }
+
+  function onSelectPatient(patientId) {
+    selectedPatientId = patientId;
+    lastConversionTs = null;
+
+    Array.from(elements.patientTableBody.querySelectorAll("tr")).forEach(tr => {
+      if (tr.dataset.patientId === patientId) {
+        tr.classList.add("selected");
+      } else {
+        tr.classList.remove("selected");
+      }
+    });
+
+    elements.detailPatientId.textContent = patientId;
+    elements.detailLastConversion.textContent = "—";
+    elements.detailCacheState.textContent = "Unknown";
+    elements.studyHeaderSub.textContent =
+      "Selected patient " + patientId + ". Ready to request NIfTI→DICOM conversion.";
+    updateSelectionPill("selected");
+    elements.btnLoadStudy.disabled = false;
+
+    showStatus("Patient " + patientId + " selected.", "success", 2000);
+  }
+
+  function updateSelectionPill(state) {
+    const pill = elements.selectionStatusPill;
+    const dot = pill.querySelector(".pill-dot");
+    const text = elements.selectionStatusText;
+
+    pill.classList.remove("busy");
+
+    if (state === "idle") {
+      dot.classList.remove("green");
+      dot.classList.add("gray");
+      text.textContent = "Idle";
+    } else if (state === "selected") {
+      dot.classList.remove("gray");
+      dot.classList.add("green");
+      text.textContent = "Patient selected";
+    } else if (state === "converting") {
+      dot.classList.remove("gray");
+      dot.classList.add("green");
+      text.textContent = "Converting…";
+      pill.classList.add("busy");
+    } else if (state === "error") {
+      dot.classList.remove("green");
+      dot.classList.add("gray");
+      text.textContent = "Error";
+    }
+  }
+
+  async function loadStudy() {
+    if (!selectedPatientId) {
+      showStatus("Select a patient before requesting a conversion.", "error", 2600);
+      return;
+    }
+
+    const btn = elements.btnLoadStudy;
+    const originalLabel = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML =
+      '<span class="btn-icon"><span class="spinner"></span></span>' +
+      '<span>Converting &amp; preparing OHIF…</span>';
+    updateSelectionPill("converting");
+    showStatus(
+      "Requesting NIfTI→DICOM conversion for " + selectedPatientId + " and pushing to Orthanc…",
+      "loading"
+    );
+
+    try {
+      const res = await fetch("/api/request-study", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ patient_id: selectedPatientId })
+      });
+
+      if (!res.ok) {
+        let errDetail = "Failed with HTTP " + res.status;
+        try {
+          const e = await res.json();
+          if (e && e.detail) errDetail = e.detail;
+        } catch (_) { /* ignore */ }
+        throw new Error(errDetail);
+      }
+
+      const data = await res.json();
+      const studyUID = data.study_uid;
+      const fromCache = !!data.cached;
+
+      lastConversionTs = new Date();
+      elements.detailLastConversion.textContent = formatTimestamp(lastConversionTs);
+      elements.detailCacheState.textContent = fromCache ? "Served from cache" : "Newly converted";
+      updateSelectionPill("selected");
+
+      const cacheText = fromCache ? " (served from cache)" : " (new conversion)";
+      showStatus("Study prepared for " + selectedPatientId + cacheText + ". Opening OHIF…", "success", 3600);
+
+      pushActivity(
+        "Prepared study " + studyUID + " for " + selectedPatientId + cacheText,
+        "success"
+      );
+
+      // refresh cache metric
+      loadCacheStats().catch(() => {});
+
+      setTimeout(() => {
+        const encodedUID = encodeURIComponent(studyUID);
+        const ohifUrl = `${ORTHANC_OHIF_BASE_URL}?StudyInstanceUIDs=${encodedUID}`;
+        window.open(ohifUrl, "_blank");
+      }, 600);
+    } catch (err) {
+      console.error("Error requesting study:", err);
+      showStatus("Conversion failed: " + (err.message || err), "error");
+      updateSelectionPill("error");
+      pushActivity(
+        "Conversion failed for " + selectedPatientId + ": " + (err.message || err),
+        "error"
+      );
+    } finally {
+      btn.disabled = !selectedPatientId;
+      btn.innerHTML = originalLabel;
+    }
+  }
+
+  function showStatus(message, type, autoHideMs) {
+    const bar = elements.statusBar;
+    const dot = bar.querySelector(".status-dot");
+
+    bar.classList.remove("hidden", "loading", "success", "error");
+    bar.classList.add(type || "info");
+    elements.statusText.textContent = message;
+
+    if (type === "loading") {
+      dot.innerHTML = "";
+    } else {
+      dot.innerHTML = "";
+    }
+
+    if (autoHideMs) {
+      setTimeout(() => {
+        if (bar.classList.contains(type)) {
+          bar.classList.add("hidden");
         }
+      }, autoHideMs);
+    }
+  }
 
-        function populatePatientList(patients) {
-            const select = document.getElementById('patientSelect');
-            const countDiv = document.getElementById('patientCount');
+  function pushActivity(message, level) {
+    const list = elements.activityList;
+    if (elements.activityEmpty) {
+      elements.activityEmpty.remove();
+      elements.activityEmpty = null;
+    }
 
-            select.innerHTML = '';
+    const item = document.createElement("li");
+    item.className = "activity-item " + (level || "info");
 
-            if (patients.length === 0) {
-                const option = document.createElement('option');
-                option.value = '';
-                option.textContent = 'No patients found';
-                option.disabled = true;
-                select.appendChild(option);
-                countDiv.textContent = 'No matches';
-            } else {
-                patients.forEach(patient => {
-                    const option = document.createElement('option');
-                    option.value = patient;
-                    option.textContent = patient;
-                    select.appendChild(option);
-                });
+    const ts = new Date();
+    const tsStr =
+      ts.toLocaleTimeString(undefined, { hour12: false, hour: "2-digit", minute: "2-digit" });
 
-                const matchText = patients.length === allPatients.length
-                    ? `${patients.length} patients`
-                    : `${patients.length} of ${allPatients.length} patients`;
-                countDiv.textContent = matchText;
-            }
-        }
+    item.innerHTML =
+      `<span class="badge">${tsStr}</span>` +
+      `<span>${message}</span>`;
 
-        async function loadCacheStats() {
-            try {
-                const response = await fetch('/api/cache/status');
-                const data = await response.json();
-                document.getElementById('cachedPatients').textContent = data.cached_patients || 0;
-            } catch (error) {
-                console.error('Failed to load cache stats:', error);
-            }
-        }
+    list.insertBefore(item, list.firstChild);
 
-        async function loadStudy() {
-            const select = document.getElementById('patientSelect');
-            const patientId = select.value;
+    const items = list.querySelectorAll(".activity-item");
+    if (items.length > 8) {
+      list.removeChild(list.lastChild);
+    }
+  }
 
-            if (!patientId) {
-                showStatus('Please select a patient', 'error');
-                return;
-            }
-
-            const loadButton = document.getElementById('loadButton');
-            const originalText = loadButton.innerHTML;
-            loadButton.innerHTML = 'Converting... <span class="loading-spinner"></span>';
-            loadButton.disabled = true;
-
-            showStatus('Converting NIfTI to DICOM and uploading to Orthanc...', 'loading');
-
-            try {
-                const response = await fetch('/api/request-study', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                    },
-                    body: JSON.stringify({ patient_id: patientId })
-                });
-
-                if (!response.ok) {
-                    const error = await response.json();
-                    throw new Error(error.detail || 'Failed to load study');
-                }
-
-                const data = await response.json();
-
-                const cacheMsg = data.cached ? ' (from cache)' : ' (newly converted)';
-                showStatus(`✓ Study ready${cacheMsg}. Opening OHIF viewer...`, 'success');
-
-                // Refresh cache stats
-                loadCacheStats();
-                    setTimeout(() => {
-                        const studyUID = encodeURIComponent(data.study_uid);
-                        const ohifUrl = `https://orthanc-PROJECT_NUMBER.us-central1.run.app/ohif/viewer?StudyInstanceUIDs=${studyUID}`;
-                        
-                        // const ohifUrl = `http://localhost:3010/viewer?StudyInstanceUIDs=${data.study_uid}`;
-                        const linkHtml = `<br><a href="${ohifUrl}" target="_blank" style="display:block; margin-top:10px; padding:10px; background:#4CAF50; color:white; text-align:center; text-decoration:none; border-radius:4px;">🚀 <b>CLICK TO OPEN VIEWER</b></a>`;
-
-                        window.open(ohifUrl, '_blank');
-                        loadButton.innerHTML = originalText;
-                        loadButton.disabled = false;
-                    }, 1000);
-
-            } catch (error) {
-                showStatus('Error: ' + error.message, 'error');
-                loadButton.innerHTML = originalText;
-                loadButton.disabled = false;
-            }
-        }
-
-        function refreshPatients() {
-            showStatus('Refreshing patient list...', 'loading');
-            loadPatients();
-            loadCacheStats();
-            setTimeout(() => {
-                showStatus('Patient list refreshed', 'success');
-                setTimeout(() => hideStatus(), 2000);
-            }, 500);
-        }
-
-        function showStatus(message, type) {
-            const statusDiv = document.getElementById('status');
-            statusDiv.textContent = message;
-            statusDiv.className = 'status ' + type;
-        }
-
-        function hideStatus() {
-            const statusDiv = document.getElementById('status');
-            statusDiv.style.display = 'none';
-        }
-    </script>
+  function formatTimestamp(dt) {
+    if (!dt) return "—";
+    return dt.toLocaleString(undefined, {
+      year: "numeric",
+      month: "short",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false
+    });
+  }
+</script>
 </body>
 </html>
