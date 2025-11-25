@@ -50,3 +50,6 @@ https://orthanc-PROJECT_NUMBER.us-central1.run.app
 
 ohif link
 Service URL: https://ohif-PROJECT_NUMBER.us-central1.run.app
+
+api link
+https://brats-api-PROJECT_NUMBER.us-central1.run.app
