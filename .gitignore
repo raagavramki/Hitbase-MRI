@@ -5,3 +5,4 @@ myssh.txt
 dicom_cache/
 test_dicom_output/
 *.pth
+!code/checkpoints/data_aug3/best_model.pth
