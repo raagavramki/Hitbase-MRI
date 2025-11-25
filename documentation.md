@@ -3,16 +3,19 @@
 ## Table of Contents
 
 1. [Overview](#overview)
-2. [System Architecture](#system-architecture)
-3. [Complete Pipeline Flow](#complete-pipeline-flow)
-4. [Module-by-Module Breakdown](#module-by-module-breakdown)
-5. [SwinUNETR Architecture Deep Dive](#swinunetr-architecture-deep-dive)
-6. [DICOM-NIfTI Conversion](#dicom-nifti-conversion)
-7. [Design Choices & Parameter Justifications](#design-choices--parameter-justifications)
-8. [Known Issues & Future Improvements](#known-issues--future-improvements)
-9. [Environment Setup](#environment-setup)
-10. [Usage Guide](#usage-guide)
-11. [File Reference](#file-reference)
+2. [Part I – Training Stack (Status: Complete)](#part-i--training-stack-status-complete)
+3. [System Architecture](#system-architecture)
+4. [Complete Pipeline Flow](#complete-pipeline-flow)
+5. [Module-by-Module Breakdown](#module-by-module-breakdown)
+6. [SwinUNETR Architecture Deep Dive](#swinunetr-architecture-deep-dive)
+7. [DICOM-NIfTI Conversion](#dicom-nifti-conversion)
+8. [Design Choices & Parameter Justifications](#design-choices--parameter-justifications)
+9. [Known Issues & Future Improvements](#known-issues--future-improvements)
+10. [Environment Setup](#environment-setup)
+11. [Usage Guide](#usage-guide)
+12. [Part II – API, Frontend & PACS Stack](#part-ii--api-frontend--pacs-stack)
+13. [File Reference](#file-reference)
+14. [Conclusion](#conclusion)
 
 ---
 
@@ -36,6 +39,20 @@ Brain tumor segmentation for glioma patients, specifically:
 - **Non-Enhancing Tumor Core (NETC)** - Label 1, Green
 - **Resection Cavity (RC)** - Label 3, Blue
 - **Background** - Label 0
+
+---
+
+## Part I – Training Stack (Status: Complete)
+
+All model development work described in Sections 3–9 has been implemented and validated end-to-end. The training subsystem now provides:
+
+- **Automated hardware-tuned training** via `train.py` (profile auto-detection, gradient accumulation, checkpointing).
+- **Robust data ingestion** with BraTS directory indexing, stratified splits, and MONAI transforms covering normalization plus stochastic augmentations.
+- **SwinUNETR baseline** locked at `feature_size=48`, BF16/FP16 mixed precision, Dice+CE loss, and HD95-aware validation.
+- **Repeatable inference parity** through shared transforms, sliding-window validation, and deterministic post-processing (ET voxel pruning).
+- **Monitoring & resilience** via WandB-ready logging, early stopping (patience 25), cached checkpoints (best/last/periodic), and detailed usage guides.
+
+Nothing further is pending on the training side; the current focus is deploying the trained checkpoints through the viewer stack documented in Part II.
 
 ---
 
@@ -1165,6 +1182,90 @@ python main.py
 # After training, check:
 cat checkpoints/my_experiment/training_history.csv
 ```
+
+---
+
+## Part II – API, Frontend & PACS Stack
+
+### Goal & Scope
+
+The viewer stack delivers the trained SwinUNETR outputs to clinicians. It spans a FastAPI backend (`api/`), a lightweight frontend (served via `static/index.html`), and a Dockerized PACS bridge (`pacs-bridge/`) that hosts Orthanc, an Nginx CORS proxy, and the OHIF viewer. Together they convert cached BraTS NIfTI studies into DICOM series plus SEG objects, push them into Orthanc, and launch OHIF with the proper `StudyInstanceUID`.
+
+### Backend Services (`api/`)
+
+- **`main.py`**: FastAPI app exposing `/api/patients`, `/api/request-study`, `/api/cache/*`, `/api/studies/{patient_id}`, `/health`, and auto-mounted docs/UI endpoints. It loads directory paths from the `CONFIG` map, performs cache detection, and calls the conversion/upload helpers.
+- **`dicom_converter.py`**: Handles modality-wise DICOM creation, SEG encoding with canonical colors, deterministic UID generation, and cache directory management.
+- **`orthanc_client.py`**: Minimal REST+QIDO client that uploads `.dcm` files, checks study existence, and surfaces Orthanc health.
+- **Static UI (`static/index.html`)**: Responsive patient selector that hits the FastAPI endpoints directly, tracks cache counts, and opens OHIF via `window.open("http://localhost:3010/viewer?StudyInstanceUIDs=...")`.
+
+### Dockerized PACS Bridge (`pacs-bridge/`)
+
+- `docker-compose.yml` spins up three containers on the `pacs-net` bridge network:
+  - `orthanc` (`jodogne/orthanc-plugins`): exposes REST+DICOMweb on `8042`, DIMSE on `4242`, and loads `orthanc.json` (DicomWeb enabled, auth disabled for local testing).
+  - `orthanc-nginx`: lightweight proxy that serves Orthanc’s DICOMweb APIs on `http://localhost:8080`, ensuring browser-friendly CORS headers for OHIF.
+  - `ohif` (`ohif/viewer:latest`): serves the OHIF 3.x UI on `http://localhost:3010` and consumes the bundled `ohif-config.js`, which points to the proxy endpoints (`qidoRoot/wadoRoot = http://localhost:8080/dicom-web`, `wadoUriRoot = http://localhost:8080/wado`).
+- Persistent state lives under `pacs-bridge/orthanc-db/`, so studies survive container restarts. The config files (`orthanc.json`, `nginx.conf`, `ohif-config.js`) are mounted read-only for reproducible deployments.
+
+### Runbook
+
+1. **Start the PACS bridge**
+   ```bash
+   cd pacs-bridge
+   docker-compose up -d
+   ```
+   Wait for `orthanc`, `orthanc-nginx`, and `ohif` to report healthy via `docker ps`.
+2. **Install/refresh API dependencies**
+   ```bash
+   cd ../api
+   pip install -r requirements.txt
+   ```
+3. **Launch the FastAPI backend + frontend**
+   ```bash
+   python main.py
+   # or: uvicorn main:app --reload --host 0.0.0.0 --port 8000
+   ```
+4. **Use the UI** at `http://localhost:8000/static/index.html` to select a patient and press “Load Study in OHIF.” The API converts and uploads if needed, then OHIF opens in a new tab.
+
+Batch scripts such as `start_viewer.bat`, `restart_all.bat`, and `stop_viewer.bat` wrap the same commands for Windows operators.
+
+### Important URLs & Ports
+
+| Component | URL / Port | Purpose |
+|-----------|------------|---------|
+| FastAPI root | `http://localhost:8000/` | Health info + links to docs/UI |
+| Patient selector UI | `http://localhost:8000/static/index.html` | Trigger conversions, monitor cache |
+| API docs | `http://localhost:8000/docs` | Swagger UI |
+| Orthanc REST/DICOMweb | `http://localhost:8042` | Native Orthanc UI (`/app/explorer.html`), REST admin |
+| Orthanc via nginx | `http://localhost:8080` | CORS-safe QIDO/WADO endpoints consumed by OHIF |
+| OHIF viewer | `http://localhost:3010/viewer?StudyInstanceUIDs=<UID>` | Multi-viewport visualization |
+
+Nginx also proxies `.../dicom-web/studies` so the browser can perform QIDO queries without hitting Orthanc directly on `8042`.
+
+### What Orthanc Shows
+
+- **Web Explorer (`http://localhost:8042/app/explorer.html`)**: Lists studies uploaded via the API, including per-patient hierarchies and SOP instances. Selecting a study reveals the four MR series (T1, T1c, T2, FLAIR) and the generated SEG object.
+- **REST endpoints**: `/studies`, `/instances`, `/system` provide JSON diagnostics surfaced in FastAPI’s `/health` and `/api/studies/{patient_id}` responses.
+- **Validation**: You can verify uploads by checking `StudyInstanceUID`, `SeriesDescription`, and SEG references to ensure geometric alignment before opening OHIF.
+
+### What OHIF Shows
+
+- **Study list**: Populated automatically using the StudyInstanceUID returned by the API. Each study renders multiple synchronized viewports.
+- **Modalities**: All four MR series are accessible via the series browser; users can scroll slices, change layouts, or window/level each modality independently.
+- **Segmentation overlay**: The DICOM SEG highlights ET (red), SNFH/FLAIR edema (yellow), NETC (green), and Resection Cavity (blue). Each segment has toggles for visibility and opacity, matching the color definitions encoded in `dicom_converter.py`.
+- **Keyboard shortcuts**: Defined in `ohif-config.js` (e.g., `H` flip, `I` invert, arrow keys for slice navigation) to accelerate clinical review.
+
+### Data Flow Recap
+
+```
+FastAPI (/api/request-study)
+    ↳ dicom_converter.py (NIfTI ➜ DICOM + SEG in dicom_cache/{patient})
+    ↳ orthanc_client.upload_dicom_directory()
+Orthanc (8042) ⇄ Nginx proxy (8080) ⇄ OHIF viewer (3010)
+    ↳ Browser opens http://localhost:3010/viewer?StudyInstanceUIDs=<UID>
+    ↳ OHIF fetches series + SEG over DICOMweb and renders overlays
+```
+
+Once a patient is converted, subsequent UI requests return instantly by loading metadata from the cache directory and re-uploading to Orthanc only if needed.
 
 ---
 
