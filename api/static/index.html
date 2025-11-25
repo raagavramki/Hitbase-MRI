@@ -255,6 +255,8 @@
     </div>
 
     <script>
+        // Base URL of OHIF viewer (Cloud Run service). Replace after OHIF is deployed.
+        const OHIF_BASE_URL = 'https://ohif-TO-FILL.run.app';
         let allPatients = [];
         let filteredPatients = [];
 
@@ -369,13 +371,8 @@
                 // Refresh cache stats
                 loadCacheStats();
                     setTimeout(() => {
-                        // const dicomwebRoot = encodeURIComponent('http://localhost:8080/dicom-web');
-                        // const studyUID = encodeURIComponent(data.study_uid);
 
-                        const ohifUrl = `http://localhost:3010/viewer?StudyInstanceUIDs=${data.study_uid}`;
-                        const linkHtml = `<br><a href="${ohifUrl}" target="_blank" style="display:block; margin-top:10px; padding:10px; background:#4CAF50; color:white; text-align:center; text-decoration:none; border-radius:4px;">🚀 <b>CLICK TO OPEN VIEWER</b></a>`;
-                        showStatus(`✓ Study Ready! ${linkHtml}`, 'success');
-
+                        const ohifUrl = `${OHIF_BASE_URL}/viewer?StudyInstanceUIDs=${encodeURIComponent(data.study_uid)}`;
                         window.open(ohifUrl, '_blank');
                         loadButton.innerHTML = originalText;
                         loadButton.disabled = false;

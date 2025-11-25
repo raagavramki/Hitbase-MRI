@@ -23,21 +23,37 @@ from orthanc_client import OrthancClient
 
 # ==================== Configuration ====================
 
-# Get absolute paths relative to this file
 API_DIR = Path(__file__).parent.absolute()
 PROJECT_ROOT = API_DIR.parent
 
-CONFIG = {
-    "data_dirs": [
+# Configuration is driven by environment variables in Cloud Run.
+# We keep sensible local defaults for dev.
+
+# Colon-separated list of data directories (inside the container)
+DATA_DIRS_ENV = os.environ.get("DATA_DIRS")
+
+if DATA_DIRS_ENV:
+    data_dirs = [p for p in DATA_DIRS_ENV.split(":") if p]
+else:
+    # Local defaults (your current layout)
+    data_dirs = [
         str(PROJECT_ROOT / "data" / "training_data1_v2"),
         str(PROJECT_ROOT / "data" / "training_data_additional"),
         str(PROJECT_ROOT / "data" / "validation_data"),
-    ],
-    "cache_dir": str(PROJECT_ROOT / "dicom_cache"),
-    "orthanc_url": "http://localhost:8042",
-    "model_checkpoint": str(PROJECT_ROOT / "code" / "checkpoints" / "base_run2" / "best_model.pth"),
-}
+    ]
 
+CONFIG = {
+    "data_dirs": data_dirs,
+    # Where converted DICOMs are cached. In Cloud Run we’ll point this to /tmp.
+    "cache_dir": os.environ.get("CACHE_DIR", str(PROJECT_ROOT / "dicom_cache")),
+    # Orthanc base URL. In Cloud Run this will be the external Orthanc URL.
+    "orthanc_url": os.environ.get("ORTHANC_URL", "http://localhost:8042"),
+    # Placeholder for future inference; unused for pure DICOM bridge.
+    "model_checkpoint": os.environ.get(
+        "MODEL_CHECKPOINT",
+        str(PROJECT_ROOT / "code" / "checkpoints" / "base_run2" / "best_model.pth"),
+    ),
+}
 
 # ==================== FastAPI App ====================
 

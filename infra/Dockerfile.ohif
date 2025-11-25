@@ -1,0 +1,8 @@
+FROM ohif/viewer:latest
+
+# Use your config
+COPY pacs-bridge/ohif-config.js /usr/share/nginx/html/ohif-config.js
+
+ENV APP_CONFIG=/usr/share/nginx/html/ohif-config.js
+
+EXPOSE 80

@@ -4,12 +4,12 @@ uvicorn[standard]==0.24.0
 python-multipart==0.0.6
 
 # DICOM handling
-pydicom==2.4.3
-highdicom==0.22.0
+pydicom==3.0.1  
+highdicom==0.27.0
 
 # Medical imaging
-nibabel==5.1.0
-numpy==1.24.3
+nibabel==5.0.0
+numpy==1.26.4
 
 # HTTP client
 requests==2.31.0

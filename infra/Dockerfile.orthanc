@@ -1,0 +1,6 @@
+FROM jodogne/orthanc-plugins:latest
+
+# Orthanc config (with DICOMweb + CORS)
+COPY pacs-bridge/orthanc.json /etc/orthanc/orthanc.json
+
+EXPOSE 8042
