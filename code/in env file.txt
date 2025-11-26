@@ -3,3 +3,6 @@ in env file
 
 autoswap boolean? In prod for medical or finance: human layer of review. Point this to a UI (OHIF/PACS). If true, we point to new artifact. 
 Else make a notification. A UI Trigger.
+
+youtube for nerds but with our content. Accuracy scores etc. 
+React+Node backend. or Python backend with fastapi or nextjs (which does both front and back)

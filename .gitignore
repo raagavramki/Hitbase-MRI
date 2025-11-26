@@ -8,3 +8,4 @@ test_dicom_output/
 
 !code/checkpoints/data_aug3/
 !code/checkpoints/data_aug3/best_model.pth
+code/
