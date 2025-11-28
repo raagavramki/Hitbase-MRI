@@ -2,27 +2,19 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
-# Install system dependencies
-# libglib2.0-0 is often needed for image processing libs (opencv/etc) if used transitively
+# System deps
 RUN apt-get update && apt-get install -y \
     libglib2.0-0 \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy requirements and install
-COPY requirements.txt .
+# Python deps for API + conversion
+COPY api/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy source code
-COPY main.py .
-COPY gcs_data_handler.py ./gcs_handler.py
-COPY dicom_converter.py .
-COPY orthanc_client.py .
-
-# Create static directory and copy frontend
+# Copy API code and static assets
+COPY api/main.py api/dicom_converter.py api/orthanc_client.py api/reset_orthanc.py ./ 
 RUN mkdir -p static
-COPY index.html ./static/index.html
-# If you have a logo.jpg, uncomment the next line
-# COPY logo.jpg ./static/logo.jpg
+COPY api/static/ ./static/
 
 # Cloud Run expects the container to listen on $PORT (default 8080)
 ENV PORT=8080
