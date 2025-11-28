@@ -13,7 +13,7 @@ import requests
 class OrthancClient:
     """Simple client for Orthanc PACS server interaction"""
 
-    def __init__(self, base_url: str = "http://localhost:8042"):
+    def __init__(self, base_url: str = "http://localhost:8042", username: str = None, password: str = None):
         """
         Initialize Orthanc client.
 
@@ -22,6 +22,10 @@ class OrthancClient:
         """
         self.base_url = base_url.rstrip('/')
         self.dicomweb_url = f"{self.base_url}/dicom-web"
+        
+        # Store creds for future use (even if you don't use them yet)
+        self.username = username
+        self.password = password
 
     def upload_dicom_file(self, filepath: str) -> dict:
         """

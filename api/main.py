@@ -220,7 +220,8 @@ async def root():
 async def health_check():
     return {
         "status": "healthy",
-        "gcs_connected": gcs_handler is not None,
+        # "gcs_connected": gcs_handler is not None,
+        "gcs_connected": bool(getattr(gcs_handler, "client", None)),
         "orthanc_url": CONFIG["orthanc_public_url"]
     }
 
