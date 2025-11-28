@@ -1,0 +1,12 @@
+data/
+dicom_cache/
+orthanc-db/
+venv/
+.git/
+__pycache__/
+*.nii.gz
+*.zip
+*.tar
+*.pyc
+*.pth
+.env
