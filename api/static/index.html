@@ -171,6 +171,41 @@
       color: var(--accent);
     }
 
+    /* INSERT THIS NEW BLOCK */
+    .toggle-row {
+      display: flex;
+      background: rgba(15, 23, 42, 0.6);
+      padding: 4px;
+      border-radius: 8px;
+      border: 1px solid rgba(148,163,184,0.1);
+      margin-bottom: 10px;
+    }
+
+    .toggle-btn {
+      flex: 1;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 6px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .toggle-btn:hover {
+      color: var(--text-primary);
+      background: rgba(255,255,255,0.05);
+    }
+
+    .toggle-btn.active {
+      background: var(--accent);
+      color: #050816;
+      box-shadow: 0 2px 10px rgba(244, 181, 38, 0.2);
+    }
+    /* END NEW BLOCK */
+    
     .sidebar-section-title {
       font-size: 11px;
       text-transform: uppercase;
@@ -864,7 +899,7 @@
       </div>
     </div>
 
-    <div>
+    <!-- <div>
       <div class="sidebar-section-title">System Metrics</div>
       <div class="sidebar-metrics">
         <div class="metric-tile">
@@ -877,6 +912,17 @@
           <div class="metric-value" id="metricCachedPatients">-</div>
           <div class="metric-sub">NIfTI→DICOM ready</div>
         </div>
+      </div>
+    </div> -->
+
+    <div>
+      <div class="sidebar-section-title">Dataset Split</div>
+      <div class="toggle-row">
+        <button class="toggle-btn active" id="btnTrain">Training</button>
+        <button class="toggle-btn" id="btnVal">Validation</button>
+      </div>
+      <div class="hint" style="margin-top:0;">
+        Switching datasets queries GCS.
       </div>
     </div>
 
@@ -1034,9 +1080,9 @@
 
 <script>
   // Adjust if you change where OHIF is hosted
-  const ORTHANC_OHIF_BASE_URL =
-    "https://orthanc-PROJECT_NUMBER.us-central1.run.app/ohif/viewer";
+  // const ORTHANC_OHIF_BASE_URL ="https://orthanc-PROJECT_NUMBER.us-central1.run.app/ohif/viewer";
 
+  let currentSplit = "training";
   let allPatients = [];
   let filteredPatients = [];
   let selectedPatientId = null;
@@ -1073,6 +1119,21 @@
     elements.patientSearch.addEventListener("input", onSearchInput);
     elements.btnRefresh.addEventListener("click", refreshAll);
     elements.btnLoadStudy.addEventListener("click", loadStudy);
+    document.getElementById("btnTrain").addEventListener("click", () => setSplit("training"));
+    document.getElementById("btnVal").addEventListener("click", () => setSplit("validation"));
+  }
+
+  // ADD THIS NEW FUNCTION:
+  function setSplit(split) {
+    if (currentSplit === split) return;
+    currentSplit = split;
+    
+    // Visual toggle
+    document.getElementById("btnTrain").classList.toggle("active", split === "training");
+    document.getElementById("btnVal").classList.toggle("active", split === "validation");
+    
+    // Reload
+    refreshAll();
   }
 
   function onSearchInput(e) {
@@ -1101,7 +1162,7 @@
   async function loadPatients() {
     elements.badgePatients.textContent = "Loading…";
     try {
-      const res = await fetch("/api/patients");
+      const res = await fetch(`/api/patients?split=${currentSplit}`);
       if (!res.ok) throw new Error("HTTP " + res.status);
       const data = await res.json();
 
@@ -1265,7 +1326,7 @@
       const res = await fetch("/api/request-study", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ patient_id: selectedPatientId })
+        body: JSON.stringify({ patient_id: selectedPatientId, split: currentSplit })
       });
 
       if (!res.ok) {
@@ -1279,6 +1340,7 @@
 
       const data = await res.json();
       const studyUID = data.study_uid;
+      const orthancBaseUrl = data.orthanc_url;
       const fromCache = !!data.cached;
 
       lastConversionTs = new Date();
@@ -1299,7 +1361,7 @@
 
       setTimeout(() => {
         const encodedUID = encodeURIComponent(studyUID);
-        const ohifUrl = `${ORTHANC_OHIF_BASE_URL}?StudyInstanceUIDs=${encodedUID}`;
+        const ohifUrl = `${orthancBaseUrl}/ohif/viewer?StudyInstanceUIDs=${encodedUID}`;
         window.open(ohifUrl, "_blank");
       }, 600);
     } catch (err) {

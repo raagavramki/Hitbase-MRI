@@ -2,65 +2,92 @@
 FastAPI Backend for BraTS DICOM Viewer Integration
 
 Provides REST API for:
-- Listing available patients
+- Listing available patients (from GCS or Local Fallback)
 - Converting NIfTI to DICOM (with caching)
 - Uploading to Orthanc PACS
 - Querying study metadata for OHIF
 """
 
 import os
+import shutil
 from pathlib import Path
-from typing import Optional
+from typing import Optional, List
 
 from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
+# Internal modules
 from dicom_converter import convert_patient_to_dicom
 from orthanc_client import OrthancClient
-
+from gcs_data_handler import GCSDataHandler
 
 # ==================== Configuration ====================
 
 API_DIR = Path(__file__).parent.absolute()
 PROJECT_ROOT = API_DIR.parent
 
-# Configuration is driven by environment variables in Cloud Run.
-# We keep sensible local defaults for dev.
-
-# Colon-separated list of data directories (inside the container)
+# 1. DATA DIRECTORIES (Local Fallback)
+# Used only if GCS is unavailable or fails.
 DATA_DIRS_ENV = os.environ.get("DATA_DIRS")
-
 if DATA_DIRS_ENV:
-    data_dirs = [p for p in DATA_DIRS_ENV.split(":") if p]
+    local_data_dirs = [p for p in DATA_DIRS_ENV.split(":") if p]
 else:
-    # Local defaults (your current layout)
-    data_dirs = [
+    local_data_dirs = [
         str(PROJECT_ROOT / "data" / "training_data1_v2"),
         str(PROJECT_ROOT / "data" / "training_data_additional"),
         str(PROJECT_ROOT / "data" / "validation_data"),
     ]
 
 CONFIG = {
-    "data_dirs": data_dirs,
-    # Where converted DICOMs are cached. In Cloud Run we’ll point this to /tmp.
-    "cache_dir": os.environ.get("CACHE_DIR", str(PROJECT_ROOT / "dicom_cache")),
-    # Orthanc base URL. In Cloud Run this will be the external Orthanc URL.
-    "orthanc_url": os.environ.get("ORTHANC_URL", "http://localhost:8042"),
-    # Placeholder for future inference; unused for pure DICOM bridge.
-    "model_checkpoint": os.environ.get(
-        "MODEL_CHECKPOINT",
-        str(PROJECT_ROOT / "code" / "checkpoints" / "base_run2" / "best_model.pth"),
-    ),
+    # Local fallback directories
+    "local_data_dirs": local_data_dirs,
+    
+    # GCS Configuration
+    "gcs_bucket": os.getenv("BRATS_BUCKET", "brats-data"),
+    "train_prefix": os.getenv("BRATS_TRAIN_PREFIX", "training/"),
+    "val_prefix": os.getenv("BRATS_VAL_PREFIX", "validation/"),
+    "val_masks_prefix": os.getenv("BRATS_VAL_MASKS_PREFIX", "inference_masks/"),
+    
+    # Cache Locations (Cloud Run uses /tmp)
+    "dicom_cache_dir": os.environ.get("DICOM_CACHE_DIR", "/tmp/dicom_cache"),
+    "gcs_cache_dir": os.environ.get("GCS_CACHE_DIR", "/tmp/brats_gcs_cache"),
+    
+    # Orthanc URLs
+    # 1. Internal: Used by Python to upload DICOMs (e.g., http://orthanc:8042)
+    "orthanc_internal_url": os.environ.get("ORTHANC_INTERNAL_URL", "http://localhost:8042"),
+    # 2. Public: Used by the Browser/OHIF to view images (e.g., https://my-app.run.app)
+    "orthanc_public_url": os.environ.get("ORTHANC_URL", "http://localhost:8042"),
+    
+    "orthanc_user": os.getenv("ORTHANC_USER"),
+    "orthanc_pass": os.getenv("ORTHANC_PASS"),
 }
+
+# ==================== Service Initialization ====================
+
+# 1. Initialize GCS Handler
+gcs_handler = GCSDataHandler(
+    bucket_name=CONFIG["gcs_bucket"],
+    train_prefix=CONFIG["train_prefix"],
+    val_prefix=CONFIG["val_prefix"],
+    val_masks_prefix=CONFIG["val_masks_prefix"],
+    cache_dir=CONFIG["gcs_cache_dir"],
+)
+
+# 2. Initialize Orthanc Client (Uses Internal URL)
+orthanc = OrthancClient(
+    base_url=CONFIG["orthanc_internal_url"],
+    username=CONFIG["orthanc_user"],
+    password=CONFIG["orthanc_pass"]
+)
 
 # ==================== FastAPI App ====================
 
 app = FastAPI(
     title="BraTS DICOM Bridge API",
     description="Convert BraTS NIfTI data to DICOM and serve to OHIF viewer",
-    version="1.0.0"
+    version="2.0.0"
 )
 
 # Enable CORS for OHIF integration
@@ -73,307 +100,220 @@ app.add_middleware(
 )
 
 # Mount static files (for patient selector UI)
-app.mount("/static", StaticFiles(directory=str(API_DIR / "static")), name="static")
+static_dir = API_DIR / "static"
+if not static_dir.exists():
+    static_dir.mkdir(parents=True, exist_ok=True)
 
-# Initialize Orthanc client
-orthanc = OrthancClient(base_url=CONFIG["orthanc_url"])
+app.mount("/static", StaticFiles(directory=static_dir), name="static")
 
-
-# ==================== Request/Response Models ====================
+# ==================== Models ====================
 
 class StudyRequest(BaseModel):
-    """Request model for study conversion"""
+    """Request body for triggering a conversion"""
     patient_id: str
-
+    split: str = "train"  # "train" or "val"
 
 class StudyResponse(BaseModel):
-    """Response model for study conversion"""
+    """Response sent to frontend"""
     patient_id: str
     study_uid: str
     dicom_dir: str
     series_count: int
     has_segmentation: bool
     cached: bool
-    orthanc_url: str
+    orthanc_url: str  # The PUBLIC URL for the browser
 
+class CacheStatus(BaseModel):
+    gcs_cache_exists: bool
+    dicom_cache_exists: bool
+    cached_patients_dicom: int
 
 # ==================== Helper Functions ====================
 
-def get_all_patient_ids() -> list[str]:
-    """
-    Scan data directories and return list of all patient IDs.
+def normalize_split(split: str) -> str:
+    """Normalize 'train' -> 'training', 'val' -> 'validation'"""
+    s = split.lower()
+    if s in ["val", "valid", "validation"]:
+        return "validation"
+    return "training"
 
-    Returns:
-        List of patient IDs (e.g., ["BraTS-GLI-00005-100", ...])
+def get_all_patient_ids(dataset: str = "training") -> list[str]:
     """
-    patient_ids = []
+    Get all patient IDs. 
+    Priority: 1. GCS Bucket, 2. Local Disk (Fallback)
+    """
+    # 1. Try GCS
+    try:
+        patients = gcs_handler.list_patients(dataset=dataset)
+        if patients:
+            return patients
+    except Exception as e:
+        print(f"[WARN] Failed to list patients from GCS: {e}")
 
-    for data_dir in CONFIG["data_dirs"]:
+    # 2. Fallback: Local Scan
+    print("[INFO] Falling back to local disk scan.")
+    patient_ids = set()
+    for data_dir in CONFIG["local_data_dirs"]:
         if not os.path.exists(data_dir):
             continue
-
         for entry in os.listdir(data_dir):
-            patient_path = os.path.join(data_dir, entry)
-            if os.path.isdir(patient_path) and entry.startswith("BraTS"):
-                patient_ids.append(entry)
+            if entry.startswith("BraTS") and os.path.isdir(os.path.join(data_dir, entry)):
+                patient_ids.add(entry)
+    return sorted(list(patient_ids))
 
-    return sorted(patient_ids)
-
-
-def is_patient_cached(patient_id: str) -> bool:
-    """
-    Check if DICOM conversion already exists in cache.
-
-    Args:
-        patient_id: Patient identifier
-
-    Returns:
-        True if cached DICOMs exist, False otherwise
-    """
-    cache_path = os.path.join(CONFIG["cache_dir"], patient_id)
-    if not os.path.exists(cache_path):
-        return False
-
-    # Check if directory has DICOM files
-    dcm_files = [f for f in os.listdir(cache_path) if f.endswith('.dcm')]
-    return len(dcm_files) > 0
-
-
-def get_cached_study_info(patient_id: str) -> Optional[dict]:
-    """
-    Get study information from cached DICOM directory.
-
-    Args:
-        patient_id: Patient identifier
-
-    Returns:
-        Dictionary with study info, or None if not cached
-    """
-    if not is_patient_cached(patient_id):
+def get_cached_dicom_info(patient_id: str) -> Optional[dict]:
+    """Check if we have already converted this patient to DICOM in /tmp."""
+    cache_path = Path(CONFIG["dicom_cache_dir"]) / patient_id
+    
+    if not cache_path.exists():
         return None
 
-    cache_path = os.path.join(CONFIG["cache_dir"], patient_id)
+    # Check for DICOM files
+    dcm_files = list(cache_path.glob("*.dcm"))
+    if not dcm_files:
+        return None
 
-    # Import here to avoid loading pydicom at module level
-    import pydicom
-
-    # Read first DICOM file to get Study UID
-    dcm_files = [f for f in os.listdir(cache_path) if f.endswith('.dcm')]
-    if dcm_files:
-        first_dcm = pydicom.dcmread(os.path.join(cache_path, dcm_files[0]))
-        study_uid = first_dcm.StudyInstanceUID
-
-        # Count series
-        has_seg = os.path.exists(os.path.join(cache_path, "segmentation.dcm"))
+    try:
+        # Import inside function to improve startup time
+        import pydicom
+        # Read first file for StudyUID
+        ds = pydicom.dcmread(dcm_files[0], stop_before_pixels=True)
+        study_uid = ds.StudyInstanceUID
+        
+        has_seg = (cache_path / "segmentation.dcm").exists()
         series_count = 4 + (1 if has_seg else 0)
 
         return {
             "patient_id": patient_id,
             "study_uid": study_uid,
-            "dicom_dir": cache_path,
+            "dicom_dir": str(cache_path),
             "series_count": series_count,
             "has_segmentation": has_seg
         }
-
-    return None
-
+    except Exception as e:
+        print(f"Error reading cached DICOM for {patient_id}: {e}")
+        return None
 
 # ==================== API Endpoints ====================
 
 @app.get("/")
 async def root():
-    """Root endpoint - redirect to patient selector UI"""
     return {
-        "message": "BraTS DICOM Bridge API",
+        "message": "BraTS DICOM Bridge API (GCS Enabled)",
         "patient_selector": "/static/index.html",
         "docs": "/docs"
     }
 
-
 @app.get("/health")
 async def health_check():
-    """Health check endpoint"""
-    orthanc_healthy = orthanc.health_check()
-
     return {
         "status": "healthy",
-        "orthanc_connected": orthanc_healthy,
-        "orthanc_url": CONFIG["orthanc_url"]
+        "gcs_connected": gcs_handler.client is not None,
+        "orthanc_url": CONFIG["orthanc_public_url"]
     }
 
-
 @app.get("/api/patients")
-async def list_patients():
-    """
-    Get list of all available patient IDs.
-
-    Returns:
-        List of patient identifiers
-    """
-    patient_ids = get_all_patient_ids()
-
+async def list_patients(split: str = "train"):
+    dataset = normalize_split(split)
+    patient_ids = get_all_patient_ids(dataset=dataset)
     return {
         "count": len(patient_ids),
+        "split": split,
         "patients": patient_ids
     }
 
-
 @app.post("/api/request-study", response_model=StudyResponse)
 async def request_study(request: StudyRequest):
-    """
-    Request a study for OHIF viewing.
+    patient_id = request.patient_id.strip()
+    split = normalize_split(request.split)
 
-    If DICOM already exists in cache, return immediately.
-    Otherwise, convert NIfTI to DICOM, upload to Orthanc, and cache.
+    # --- Step 1: Check DICOM Cache ---
+    cached_info = get_cached_dicom_info(patient_id)
+    if cached_info:
+        print(f"DEBUG: Found cached DICOM for {patient_id}")
+        
+        # Verify it exists in Orthanc (in case Orthanc restarted)
+        if not orthanc.study_exists(cached_info["study_uid"]):
+            print(f"DEBUG: Re-uploading cached files to Orthanc...")
+            orthanc.upload_dicom_directory(cached_info["dicom_dir"])
 
-    Args:
-        request: StudyRequest with patient_id
+        return StudyResponse(
+            **cached_info,
+            cached=True,
+            orthanc_url=CONFIG["orthanc_public_url"]
+        )
 
-    Returns:
-        StudyResponse with study details
-    """
-    patient_id = request.patient_id
+    # --- Step 2: Download NIfTI from GCS ---
+    print(f"DEBUG: No cache. Downloading {patient_id} from GCS ({split})...")
+    local_patient_dir = None
+    
+    try:
+        local_patient_dir, has_seg = gcs_handler.download_patient(
+            patient_id=patient_id,
+            dataset=split
+        )
+        # If Validation, try to get separate mask
+        if split == "validation":
+            gcs_handler.get_segmentation_path(patient_id, dataset="validation")
+            
+    except Exception as e:
+        print(f"ERROR: GCS Download failed: {e}")
+        # Only error out if we have no local fallback data
+        if not CONFIG["local_data_dirs"]:
+             raise HTTPException(status_code=500, detail=f"Download failed: {str(e)}")
 
-    # Check if already cached
-    if is_patient_cached(patient_id):
-        print(f"Study for {patient_id} found in cache")
+    # --- Step 3: Convert to DICOM ---
+    # Determine source directory. 
+    # If downloaded from GCS, we pass the PARENT of the patient folder.
+    if local_patient_dir:
+        conversion_source = [str(local_patient_dir.parent)]
+    else:
+        conversion_source = CONFIG["local_data_dirs"]
 
-        cached_info = get_cached_study_info(patient_id)
-        if cached_info:
-            # Check if already in Orthanc
-            if not orthanc.study_exists(cached_info["study_uid"]):
-                print(f"Uploading cached study to Orthanc...")
-                orthanc.upload_dicom_directory(cached_info["dicom_dir"])
-
-            return StudyResponse(
-                **cached_info,
-                cached=True,
-                orthanc_url=CONFIG["orthanc_url"]
-            )
-
-    # Not cached - need to convert
-    print(f"Converting {patient_id} from NIfTI to DICOM...")
-
+    print(f"DEBUG: Converting {patient_id}...")
     try:
         result = convert_patient_to_dicom(
             patient_id=patient_id,
-            data_dirs=CONFIG["data_dirs"],
-            output_cache_dir=CONFIG["cache_dir"]
+            data_dirs=conversion_source,
+            output_cache_dir=CONFIG["dicom_cache_dir"]
         )
-
-        # Upload to Orthanc
-        print(f"Uploading to Orthanc...")
-        upload_result = orthanc.upload_dicom_directory(result["dicom_dir"])
-
-        if upload_result["errors"] > 0:
-            print(f"Warning: {upload_result['errors']} files failed to upload")
-            # Print first few error details
-            if "error_details" in upload_result and upload_result["error_details"]:
-                print(f"First error: {upload_result['error_details'][0]}")
-
-        return StudyResponse(
-            **result,
-            cached=False,
-            orthanc_url=CONFIG["orthanc_url"]
-        )
-
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
         import traceback
-        print(f"ERROR during conversion: {str(e)}")
-        print(traceback.format_exc())
+        traceback.print_exc()
         raise HTTPException(status_code=500, detail=f"Conversion failed: {str(e)}")
 
+    # --- Step 4: Upload to Orthanc ---
+    print(f"DEBUG: Uploading to Orthanc...")
+    orthanc.upload_dicom_directory(result["dicom_dir"])
 
-@app.get("/api/studies/{patient_id}")
-async def get_patient_studies(patient_id: str):
-    """
-    Get study metadata for a patient from Orthanc.
+    return StudyResponse(
+        **result,
+        cached=False,
+        orthanc_url=CONFIG["orthanc_public_url"]
+    )
 
-    Args:
-        patient_id: Patient identifier
-
-    Returns:
-        Study metadata from Orthanc
-    """
-    studies = orthanc.get_studies_for_patient(patient_id)
-
-    if not studies:
-        raise HTTPException(
-            status_code=404,
-            detail=f"No studies found for patient {patient_id} in Orthanc"
-        )
-
-    return {
-        "patient_id": patient_id,
-        "studies": studies
-    }
-
-
-@app.get("/api/cache/status")
+@app.get("/api/cache/status", response_model=CacheStatus)
 async def cache_status():
-    """
-    Get cache statistics.
-
-    Returns:
-        Dictionary with cache information
-    """
-    cache_dir = CONFIG["cache_dir"]
-
-    if not os.path.exists(cache_dir):
-        return {
-            "cache_exists": False,
-            "cached_patients": 0,
-            "cache_dir": cache_dir
-        }
-
-    cached_patients = [
-        d for d in os.listdir(cache_dir)
-        if os.path.isdir(os.path.join(cache_dir, d))
-    ]
-
-    return {
-        "cache_exists": True,
-        "cached_patients": len(cached_patients),
-        "cache_dir": cache_dir,
-        "patients": cached_patients
-    }
-
+    dicom_cache = Path(CONFIG["dicom_cache_dir"])
+    dicom_count = 0
+    if dicom_cache.exists():
+        dicom_count = len([x for x in dicom_cache.iterdir() if x.is_dir()])
+    
+    return CacheStatus(
+        gcs_cache_exists=Path(CONFIG["gcs_cache_dir"]).exists(),
+        dicom_cache_exists=dicom_cache.exists(),
+        cached_patients_dicom=dicom_count
+    )
 
 @app.delete("/api/cache/{patient_id}")
 async def clear_patient_cache(patient_id: str):
-    """
-    Clear cached DICOM files for a patient (for testing).
-
-    Args:
-        patient_id: Patient identifier
-
-    Returns:
-        Status message
-    """
-    import shutil
-
-    cache_path = os.path.join(CONFIG["cache_dir"], patient_id)
-
-    if not os.path.exists(cache_path):
-        raise HTTPException(
-            status_code=404,
-            detail=f"No cache found for patient {patient_id}"
-        )
-
-    try:
+    cache_path = Path(CONFIG["dicom_cache_dir"]) / patient_id
+    if cache_path.exists():
         shutil.rmtree(cache_path)
-        return {
-            "status": "success",
-            "message": f"Cache cleared for {patient_id}"
-        }
-    except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail=f"Failed to clear cache: {str(e)}"
-        )
-
+        return {"status": "success", "message": f"Cleared {patient_id}"}
+    raise HTTPException(status_code=404, detail="Cache not found")
 
 # ==================== Startup Event ====================
 
@@ -381,34 +321,33 @@ async def clear_patient_cache(patient_id: str):
 async def startup_event():
     """Run on application startup"""
     print("=" * 60)
-    print("BraTS DICOM Bridge API - Starting")
+    print("BraTS DICOM Bridge API (GCS Enabled) - Starting")
     print("=" * 60)
-    print(f"Data directories:")
-    for data_dir in CONFIG["data_dirs"]:
-        exists = "✓" if os.path.exists(data_dir) else "✗"
-        print(f"  {exists} {data_dir}")
+    
+    # 1. Check GCS
+    if gcs_handler.client:
+        print(f"✓ GCS Connected: {CONFIG['gcs_bucket']}")
+    else:
+        print("✗ GCS Not Available (Using local fallback)")
 
-    print(f"\nCache directory: {CONFIG['cache_dir']}")
-    print(f"Orthanc URL: {CONFIG['orthanc_url']}")
-
-    # Check Orthanc connection
+    # 2. Check Directories
+    print(f"DICOM Cache: {CONFIG['dicom_cache_dir']}")
+    
+    # 3. Check Orthanc
+    print(f"Orthanc Internal: {CONFIG['orthanc_internal_url']}")
+    print(f"Orthanc Public:   {CONFIG['orthanc_public_url']}")
+    
     if orthanc.health_check():
         print("✓ Orthanc connection successful")
     else:
-        print("✗ Warning: Cannot connect to Orthanc")
-        print("  Make sure Orthanc is running: cd pacs-bridge && docker-compose up")
-
-    # Count available patients
-    patients = get_all_patient_ids()
-    print(f"\n✓ Found {len(patients)} patients")
+        print("✗ Warning: Cannot connect to Orthanc (Internal)")
 
     print("=" * 60)
     print("API ready at: http://localhost:8000")
     print("Patient selector: http://localhost:8000/static/index.html")
-    print("API docs: http://localhost:8000/docs")
     print("=" * 60)
-
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    port = int(os.environ.get("PORT", 8000))
+    uvicorn.run(app, host="0.0.0.0", port=port)

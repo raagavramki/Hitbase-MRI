@@ -16,3 +16,5 @@ requests==2.31.0
 
 # CORS middleware (included in FastAPI but listed for clarity)
 pydantic==2.5.0
+
+google-cloud-storage
