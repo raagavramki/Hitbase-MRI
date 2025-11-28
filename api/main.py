@@ -66,21 +66,33 @@ CONFIG = {
 
 # ==================== Service Initialization ====================
 
-# 1. Initialize GCS Handler
-gcs_handler = GCSDataHandler(
-    bucket_name=CONFIG["gcs_bucket"],
-    train_prefix=CONFIG["train_prefix"],
-    val_prefix=CONFIG["val_prefix"],
-    val_masks_prefix=CONFIG["val_masks_prefix"],
-    cache_dir=CONFIG["gcs_cache_dir"],
-)
+# 1. Initialize GCS handler (safe, lazy-friendly)
+try:
+    gcs_handler = GCSDataHandler(
+        bucket_name=CONFIG["gcs_bucket"],
+        train_prefix=CONFIG["train_prefix"],
+        val_prefix=CONFIG["val_prefix"],
+        val_masks_prefix=CONFIG["val_masks_prefix"],
+        cache_dir=CONFIG["gcs_cache_dir"],
+    )
+    print("[startup] GCSDataHandler initialised")
+except Exception as e:
+    # Do not crash container if GCS is misconfigured; fail lazily when endpoints are called.
+    print(f"[startup] Failed to initialise GCSDataHandler: {e}")
+    gcs_handler = None
 
 # 2. Initialize Orthanc Client (Uses Internal URL)
-orthanc = OrthancClient(
-    base_url=CONFIG["orthanc_internal_url"],
-    username=CONFIG["orthanc_user"],
-    password=CONFIG["orthanc_pass"]
-)
+try:
+    orthanc = OrthancClient(
+        base_url=CONFIG["orthanc_internal_url"],
+        username=CONFIG["orthanc_user"],
+        password=CONFIG["orthanc_pass"]
+    )
+    print("[startup] Orthanc client initialised")
+except Exception as e:
+    # Critical in production, but don't prevent the API from starting.
+    print(f"[startup] Failed to initialise Orthanc client: {e}")
+    orthanc = None
 
 # ==================== FastAPI App ====================
 
@@ -208,7 +220,7 @@ async def root():
 async def health_check():
     return {
         "status": "healthy",
-        "gcs_connected": gcs_handler.client is not None,
+        "gcs_connected": gcs_handler is not None,
         "orthanc_url": CONFIG["orthanc_public_url"]
     }
 
@@ -224,6 +236,12 @@ async def list_patients(split: str = "train"):
 
 @app.post("/api/request-study", response_model=StudyResponse)
 async def request_study(request: StudyRequest):
+    if orthanc is None:
+        raise HTTPException(status_code=503, detail="Orthanc is not available (initialization failed)")
+
+    if gcs_handler is None:
+        raise HTTPException(status_code=503, detail="GCS handler is not available (initialization failed)")
+
     patient_id = request.patient_id.strip()
     split = normalize_split(request.split)
 
