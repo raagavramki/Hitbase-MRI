@@ -12,7 +12,7 @@ COPY api/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy API code and static assets
-COPY api/main.py api/dicom_converter.py api/orthanc_client.py api/reset_orthanc.py ./ 
+COPY api/main.py api/dicom_converter.py api/orthanc_client.py api/gcs_data_handler.py api/reset_orthanc.py ./ 
 RUN mkdir -p static
 COPY api/static/ ./static/
 
