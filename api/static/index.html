@@ -1175,12 +1175,20 @@
         ? "1 patient"
         : allPatients.length + " patients";
       elements.badgePatients.textContent = countText;
-      elements.metricTotalPatients.textContent = data.count ?? allPatients.length;
+      if (elements.metricTotalPatients) {
+        elements.metricTotalPatients.textContent = data.count ?? allPatients.length;
+      }
+
     } catch (err) {
       console.error("Error loading patients:", err);
       elements.badgePatients.textContent = "Error";
       elements.patientTableBody.innerHTML =
         '<tr class="empty-row"><td colspan="3">Failed to load patients.</td></tr>';
+
+      if (elements.metricTotalPatients) {
+        elements.metricTotalPatients.textContent = "–";
+      }
+
       throw err;
     }
   }
@@ -1190,11 +1198,15 @@
       const res = await fetch("/api/cache/status");
       if (!res.ok) throw new Error("HTTP " + res.status);
       const data = await res.json();
-      cachedTotal = data.cached_patients || 0;
-      elements.metricCachedPatients.textContent = String(cachedTotal);
+      cachedTotal = (data.cached_patients_dicom ?? data.cached_patients ?? 0);
+      if (elements.metricCachedPatients) {
+        elements.metricCachedPatients.textContent = String(cachedTotal);
+      }
     } catch (err) {
       console.warn("Failed to load cache stats:", err);
-      elements.metricCachedPatients.textContent = "–";
+      if (elements.metricCachedPatients) {
+        elements.metricCachedPatients.textContent = "–";
+      }
     }
   }
 
