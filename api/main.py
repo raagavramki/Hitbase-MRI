@@ -275,7 +275,7 @@ async def request_study(request: StudyRequest):
         if split == "validation":
             seg_local_path = gcs_handler.get_segmentation_path(patient_id, dataset=split)
             if seg_local_path and local_patient_dir:
-                dest = local_patient_dir / f"{patient_id})-seg.nii.gz"
+                dest = local_patient_dir / f"{patient_id}-seg.nii.gz"
                 if not dest.exists():
                     shutil.copy(seg_local_path, dest)
     except Exception as e:
