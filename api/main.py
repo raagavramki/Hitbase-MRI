@@ -48,7 +48,7 @@ CONFIG = {
     "gcs_bucket": os.getenv("BRATS_BUCKET", "brats-data"),
     "train_prefix": os.getenv("BRATS_TRAIN_PREFIX", "training/"),
     "val_prefix": os.getenv("BRATS_VAL_PREFIX", "validation/"),
-    "val_masks_prefix": os.getenv("BRATS_VAL_MASKS_PREFIX", "inference_masks/"),
+    "val_masks_prefix": os.getenv("BRATS_VAL_MASKS_PREFIX", "inference_masks/masks/"),
     
     # Cache Locations (Cloud Run uses /tmp)
     "dicom_cache_dir": os.environ.get("DICOM_CACHE_DIR", "/tmp/dicom_cache"),
@@ -273,8 +273,11 @@ async def request_study(request: StudyRequest):
         )
         # If Validation, try to get separate mask
         if split == "validation":
-            gcs_handler.get_segmentation_path(patient_id, dataset="validation")
-            
+            seg_local_path = gcs_handler.get_segmentation_path(patient_id, dataset=split)
+            if seg_local_path and local_patient_dir:
+                dest = local_patient_dir / f"{patient_id})-seg.nii.gz"
+                if not dest.exists():
+                    shutil.copy(seg_local_path, dest)
     except Exception as e:
         print(f"ERROR: GCS Download failed: {e}")
         # Only error out if we have no local fallback data

@@ -248,35 +248,42 @@ class GCSDataHandler:
                 self.download_patient(patient_id, dataset)
                 if seg_path.exists():
                     return seg_path
-        
+        # validation branch inside get_segmentation_path()
+
         else:  # validation
-            # Validation data: segmentation in separate folder
             masks_cache_dir = self.cache_dir / "inference_masks"
             masks_cache_dir.mkdir(parents=True, exist_ok=True)
-            
-            seg_filename = f"{patient_id}-seg.nii.gz"
-            local_seg_path = masks_cache_dir / seg_filename
-            
-            # Check cache first
+
+            # Local name always uses "-seg"
+            seg_filename_dash = f"{patient_id}-seg.nii.gz"
+            local_seg_path = masks_cache_dir / seg_filename_dash
+
+            # 1) Already cached locally?
             if local_seg_path.exists():
-                logging.debug(f"✓ Validation segmentation found in cache: {seg_filename}")
+                logging.debug(f"✓ Validation segmentation found in cache: {seg_filename_dash}")
                 return local_seg_path
-            
-            # Download from GCS if not cached
+
+            # 2) Try to download from GCS
             if download_if_missing and self.bucket:
-                gcs_seg_path = f"{self.val_masks_prefix}{seg_filename}"
-                blob = self.bucket.blob(gcs_seg_path)
-                
-                if blob.exists():
-                    logging.info(f"Downloading validation segmentation: {seg_filename}")
-                    blob.download_to_filename(str(local_seg_path))
-                    return local_seg_path
-                else:
-                    logging.warning(
-                        f"Validation segmentation not found in GCS: {gcs_seg_path}"
-                    )
-        
-        return None
+                # Remote candidates: "-seg" and "_seg"
+                remote_candidates = [
+                    f"{self.val_masks_prefix}{patient_id}-seg.nii.gz",
+                    f"{self.val_masks_prefix}{patient_id}_seg.nii.gz",
+                ]
+
+                for gcs_seg_path in remote_candidates:
+                    blob = self.bucket.blob(gcs_seg_path)
+                    if blob.exists():
+                        logging.info(f"Downloading validation segmentation: {gcs_seg_path}")
+                        blob.download_to_filename(str(local_seg_path))
+                        return local_seg_path
+
+                logging.warning(
+                    f"Validation segmentation not found for {patient_id} in any known path "
+                    f"under prefix '{self.val_masks_prefix}'"
+                )
+
+            return None
     
     def get_patient_info(self, patient_id: str, dataset: str = "training") -> Dict:
         """
