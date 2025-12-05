@@ -14,8 +14,9 @@
 10. [Environment Setup](#environment-setup)
 11. [Usage Guide](#usage-guide)
 12. [Part II – API, Frontend & PACS Stack](#part-ii--api-frontend--pacs-stack)
-13. [File Reference](#file-reference)
-14. [Conclusion](#conclusion)
+13. [Deployment Modes: Local vs GCS](#deployment-modes-local-vs-gcs)
+14. [File Reference](#file-reference)
+15. [Conclusion](#conclusion)
 
 ---
 
@@ -1056,19 +1057,49 @@ Edit `code/train.py` to modify:
 
 #### API Configuration
 
-Edit `api/main.py` CONFIG dictionary:
-```python
-CONFIG = {
-    "data_dirs": [
-        "Hitbase-MRI/data/training_data1_v2",
-        "Hitbase-MRI/data/training_data_additional",
-        "Hitbase-MRI/data/validation_data"
-    ],
-    "cache_dir": "Hitbase-MRI/dicom_cache",
-    "orthanc_url": "http://localhost:8042",
-    "model_checkpoint": "Hitbase-MRI/code/checkpoints/base_run2/best_model.pth"
-}
+The API uses environment variables for configuration. Set these before starting the API:
+
+**Local Deployment** (default):
+```bash
+# Optional: Custom local data directories (colon-separated)
+export DATA_DIRS="/path/to/data1:/path/to/data2"
+
+# Optional: Custom cache directory
+export DICOM_CACHE_DIR="/tmp/dicom_cache"
+
+# Orthanc URLs (for local development)
+export ORTHANC_INTERNAL_URL="http://localhost:8042"
+export ORTHANC_URL="http://localhost:8042"
 ```
+
+**GCS Deployment**:
+```bash
+# Required: GCS bucket name
+export BRATS_BUCKET="brats-data"
+
+# Optional: GCS prefixes (defaults shown)
+export BRATS_TRAIN_PREFIX="training/"
+export BRATS_VAL_PREFIX="validation/"
+export BRATS_VAL_MASKS_PREFIX="inference_masks/masks/"
+
+# Optional: Cache directories
+export GCS_CACHE_DIR="/tmp/brats_gcs_cache"
+export DICOM_CACHE_DIR="/tmp/dicom_cache"
+
+# Optional: Local fallback directories
+export DATA_DIRS="/path/to/local/fallback"
+
+# GCS Authentication (choose one)
+export GOOGLE_APPLICATION_CREDENTIALS="/path/to/service-account-key.json"
+# OR
+gcloud auth application-default login
+
+# Orthanc URLs (for cloud deployment)
+export ORTHANC_INTERNAL_URL="http://orthanc:8042"  # Internal service URL
+export ORTHANC_URL="https://orthanc.example.com"   # Public browser URL
+```
+
+See [Deployment Modes: Local vs GCS](#deployment-modes-local-vs-gcs) for detailed configuration options.
 
 ---
 
@@ -1140,22 +1171,38 @@ python inference.py \
 
 #### Start Services
 
+**Local Deployment**:
 ```bash
 # Terminal 1: Start PACS
 cd pacs-bridge
 docker-compose up -d
 
-# Terminal 2: Start API
+# Terminal 2: Start API (uses local directories by default)
 cd api
+python main.py
+```
+
+**GCS Deployment**:
+```bash
+# Terminal 1: Start PACS
+cd pacs-bridge
+docker-compose up -d
+
+# Terminal 2: Configure GCS and start API
+cd api
+export BRATS_BUCKET="brats-data"
+export GOOGLE_APPLICATION_CREDENTIALS="/path/to/key.json"
 python main.py
 ```
 
 #### Access Viewer
 
 1. Open browser: http://localhost:8000/static/index.html
-2. Select patient from dropdown
+2. Select patient from dropdown (patients loaded from local directories or GCS bucket)
 3. Click "Load Study in OHIF"
 4. OHIF opens automatically with segmentation overlay
+
+**Note**: For GCS deployment, the first request for each patient downloads NIfTI files from GCS (may take 30-60 seconds). Subsequent requests use cached data and are much faster.
 
 ### Monitoring Training
 
@@ -1269,6 +1316,361 @@ Once a patient is converted, subsequent UI requests return instantly by loading 
 
 ---
 
+## Deployment Modes: Local vs GCS
+
+The API backend supports two deployment modes for accessing BraTS data: **Local Deployment** and **GCS (Google Cloud Storage) Deployment**. The system automatically selects the appropriate data source based on configuration and availability.
+
+### Overview
+
+| Feature | Local Deployment | GCS Deployment |
+|---------|------------------|----------------|
+| **Data Source** | Local file system directories | Google Cloud Storage bucket |
+| **Setup Complexity** | Simple (no cloud credentials) | Requires GCS authentication |
+| **Scalability** | Limited to local storage | Scales with cloud storage |
+| **Network Dependency** | None | Requires internet/GCS access |
+| **Use Case** | Development, testing, small datasets | Production, large datasets, cloud infrastructure |
+
+### Local Deployment
+
+Local deployment reads BraTS NIfTI files directly from local file system directories. This is ideal for development, testing, or when working with datasets that fit on local storage.
+
+#### Configuration
+
+Set environment variables or use default paths:
+
+```bash
+# Option 1: Use default paths (relative to project root)
+# No environment variables needed
+
+# Option 2: Specify custom directories via DATA_DIRS
+export DATA_DIRS="/path/to/data1:/path/to/data2:/path/to/data3"
+```
+
+**Default Local Directories** (if `DATA_DIRS` not set):
+- `Hitbase-MRI/data/training_data1_v2/`
+- `Hitbase-MRI/data/training_data_additional/`
+- `Hitbase-MRI/data/validation_data/`
+
+#### How It Works
+
+1. **Patient Discovery**: Scans local directories for BraTS patient folders (e.g., `BraTS-GLI-00001-000/`)
+2. **Data Access**: Reads NIfTI files directly from local disk
+3. **DICOM Conversion**: Converts NIfTI → DICOM using local files
+4. **Caching**: DICOM conversions cached in `dicom_cache/` directory
+
+#### Local Deployment Flow
+
+```
+Local Directories (data/training_data1_v2/, etc.)
+    ↓
+FastAPI (/api/patients) → Scans directories → Lists patients
+    ↓
+FastAPI (/api/request-study) → Reads NIfTI from disk
+    ↓
+dicom_converter.py → Converts to DICOM → Saves to dicom_cache/
+    ↓
+orthanc_client.py → Uploads to Orthanc PACS
+```
+
+#### Starting Local Deployment
+
+```bash
+# 1. Ensure data directories exist
+ls data/training_data1_v2/
+ls data/validation_data/
+
+# 2. Start PACS bridge (if not already running)
+cd pacs-bridge
+docker-compose up -d
+
+# 3. Start API (uses local directories by default)
+cd ../api
+python main.py
+
+# API will log:
+# ✗ GCS Not Available (Using local fallback)
+# DICOM Cache: /tmp/dicom_cache
+```
+
+### GCS Deployment
+
+GCS deployment downloads BraTS data from a Google Cloud Storage bucket on-demand, with local caching for performance. This is ideal for production deployments, cloud infrastructure, or when data is too large for local storage.
+
+#### Prerequisites
+
+1. **GCS Bucket**: BraTS data stored in GCS bucket with organized structure
+2. **Authentication**: Google Cloud credentials configured (service account or user credentials)
+3. **Python Package**: `google-cloud-storage` installed
+
+#### GCS Bucket Structure
+
+The system expects the following bucket structure:
+
+```
+gs://brats-data/
+  training/
+    BraTS-GLI-00001-000/
+      BraTS-GLI-00001-000-t1n.nii.gz
+      BraTS-GLI-00001-000-t1c.nii.gz
+      BraTS-GLI-00001-000-t2w.nii.gz
+      BraTS-GLI-00001-000-t2f.nii.gz
+      BraTS-GLI-00001-000-seg.nii.gz  ✓ Segmentation included
+  validation/
+    BraTS-GLI-00002-000/
+      BraTS-GLI-00002-000-t1n.nii.gz
+      BraTS-GLI-00002-000-t1c.nii.gz
+      BraTS-GLI-00002-000-t2w.nii.gz
+      BraTS-GLI-00002-000-t2f.nii.gz  ✗ No segmentation here
+  inference_masks/
+    masks/
+      BraTS-GLI-00002-000-seg.nii.gz  ✓ Validation segmentations
+```
+
+#### Configuration
+
+Set environment variables to configure GCS access:
+
+```bash
+# Required: GCS bucket name
+export BRATS_BUCKET="brats-data"
+
+# Optional: Custom prefixes (defaults shown)
+export BRATS_TRAIN_PREFIX="training/"
+export BRATS_VAL_PREFIX="validation/"
+export BRATS_VAL_MASKS_PREFIX="inference_masks/masks/"
+
+# Optional: Cache directories (defaults shown)
+export GCS_CACHE_DIR="/tmp/brats_gcs_cache"
+export DICOM_CACHE_DIR="/tmp/dicom_cache"
+
+# Optional: Local fallback directories (used if GCS fails)
+export DATA_DIRS="/path/to/local/fallback"
+```
+
+#### Authentication
+
+**Option 1: Service Account (Recommended for Production)**
+
+```bash
+# Set service account key file
+export GOOGLE_APPLICATION_CREDENTIALS="/path/to/service-account-key.json"
+
+# Or use gcloud CLI
+gcloud auth activate-service-account --key-file=/path/to/service-account-key.json
+```
+
+**Option 2: User Credentials (Development)**
+
+```bash
+gcloud auth application-default login
+```
+
+**Option 3: Cloud Run (Automatic)**
+
+When deployed on Cloud Run, authentication is handled automatically via the service's IAM role.
+
+#### How It Works
+
+1. **Patient Discovery**: Lists patient IDs from GCS bucket using `list_blobs()` API
+2. **On-Demand Download**: Downloads NIfTI files from GCS when requested (cached locally)
+3. **Local Caching**: Stores downloaded files in `GCS_CACHE_DIR` for faster subsequent access
+4. **DICOM Conversion**: Converts downloaded NIfTI → DICOM (cached separately)
+5. **Fallback**: Falls back to local directories if GCS is unavailable
+
+#### GCS Deployment Flow
+
+```
+GCS Bucket (gs://brats-data/)
+    ↓
+FastAPI (/api/patients) → GCSDataHandler.list_patients() → Lists from bucket
+    ↓
+FastAPI (/api/request-study) → GCSDataHandler.download_patient()
+    ↓
+Downloads NIfTI files → Caches in GCS_CACHE_DIR
+    ↓
+dicom_converter.py → Converts to DICOM → Saves to DICOM_CACHE_DIR
+    ↓
+orthanc_client.py → Uploads to Orthanc PACS
+```
+
+#### Starting GCS Deployment
+
+```bash
+# 1. Authenticate with GCS
+export GOOGLE_APPLICATION_CREDENTIALS="/path/to/key.json"
+# OR
+gcloud auth application-default login
+
+# 2. Set GCS configuration
+export BRATS_BUCKET="brats-data"
+export BRATS_TRAIN_PREFIX="training/"
+export BRATS_VAL_PREFIX="validation/"
+
+# 3. Start PACS bridge
+cd pacs-bridge
+docker-compose up -d
+
+# 4. Start API
+cd ../api
+python main.py
+
+# API will log:
+# ✓ GCS Connected: brats-data
+# DICOM Cache: /tmp/dicom_cache
+# GCS Cache: /tmp/brats_gcs_cache
+```
+
+### Hybrid Mode (GCS with Local Fallback)
+
+The system supports **hybrid mode**: it attempts to use GCS first, but falls back to local directories if GCS is unavailable or fails. This provides resilience and flexibility.
+
+#### How Fallback Works
+
+1. **Startup**: System attempts to initialize GCS handler
+   - If GCS credentials/config invalid → `gcs_handler = None` (graceful failure)
+   - If GCS available → `gcs_handler` initialized successfully
+
+2. **Patient Listing** (`/api/patients`):
+   - **First**: Try `gcs_handler.list_patients()` if available
+   - **Fallback**: Scan local directories if GCS fails or unavailable
+
+3. **Patient Request** (`/api/request-study`):
+   - **First**: Try `gcs_handler.download_patient()` if available
+   - **Fallback**: Use local directories if GCS fails or unavailable
+
+#### Configuration for Hybrid Mode
+
+```bash
+# GCS configuration (primary)
+export BRATS_BUCKET="brats-data"
+
+# Local fallback directories (used if GCS fails)
+export DATA_DIRS="/path/to/local/data1:/path/to/local/data2"
+```
+
+### Caching Strategy
+
+Both deployment modes use caching to improve performance:
+
+#### DICOM Cache (`DICOM_CACHE_DIR`)
+
+- **Purpose**: Stores converted DICOM files (persists across requests)
+- **Location**: `/tmp/dicom_cache` (default) or custom path
+- **Structure**: `dicom_cache/{patient_id}/*.dcm`
+- **Lifetime**: Persists until manually cleared or container restart
+- **Used By**: Both local and GCS deployments
+
+#### GCS Cache (`GCS_CACHE_DIR`)
+
+- **Purpose**: Stores downloaded NIfTI files from GCS (avoids re-downloading)
+- **Location**: `/tmp/brats_gcs_cache` (default) or custom path
+- **Structure**: `brats_gcs_cache/{dataset}/{patient_id}/*.nii.gz`
+- **Lifetime**: Persists until manually cleared or container restart
+- **Used By**: GCS deployment only
+
+#### Cache Management
+
+```bash
+# Check cache status via API
+curl http://localhost:8000/api/cache/status
+
+# Clear specific patient cache
+curl -X DELETE http://localhost:8000/api/cache/{patient_id}
+```
+
+### Cloud Run Deployment (GCS)
+
+For production deployment on Google Cloud Run:
+
+#### Dockerfile
+
+The `Dockerfile` is configured for Cloud Run:
+
+```dockerfile
+FROM python:3.11-slim
+WORKDIR /app
+COPY api/requirements.txt ./requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
+COPY api/ ./ 
+ENV PORT=8080
+CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-8080}"]
+```
+
+#### Cloud Run Configuration
+
+```bash
+# Build and push image
+docker build -t gcr.io/PROJECT_ID/brats-api:latest .
+docker push gcr.io/PROJECT_ID/brats-api:latest
+
+# Deploy to Cloud Run
+gcloud run deploy brats-api \
+  --image gcr.io/PROJECT_ID/brats-api:latest \
+  --platform managed \
+  --region us-central1 \
+  --allow-unauthenticated \
+  --set-env-vars BRATS_BUCKET=brats-data \
+  --set-env-vars BRATS_TRAIN_PREFIX=training/ \
+  --set-env-vars BRATS_VAL_PREFIX=validation/ \
+  --set-env-vars DICOM_CACHE_DIR=/tmp/dicom_cache \
+  --set-env-vars GCS_CACHE_DIR=/tmp/brats_gcs_cache \
+  --set-env-vars ORTHANC_INTERNAL_URL=http://orthanc:8042 \
+  --set-env-vars ORTHANC_URL=https://orthanc.example.com
+```
+
+#### Orthanc URLs in Cloud
+
+When deploying to cloud, configure two Orthanc URLs:
+
+- **`ORTHANC_INTERNAL_URL`**: Internal service-to-service URL (e.g., `http://orthanc:8042` for Docker networking)
+- **`ORTHANC_PUBLIC_URL`**: Public URL accessible from browser (e.g., `https://orthanc.example.com`)
+
+This separation allows:
+- Python API to upload DICOMs via internal network (faster, secure)
+- Browser/OHIF to fetch DICOMs via public URL (accessible from internet)
+
+### Comparison Summary
+
+| Aspect | Local Deployment | GCS Deployment |
+|--------|------------------|----------------|
+| **Setup Time** | Minutes | 30+ minutes (GCS setup) |
+| **Data Access** | Instant (local disk) | Network-dependent (downloads) |
+| **Storage Cost** | Local disk space | GCS storage + egress costs |
+| **Scalability** | Limited by disk | Scales with cloud storage |
+| **Backup** | Manual | Automatic (GCS durability) |
+| **Multi-User** | Single machine | Cloud-accessible |
+| **Best For** | Development, testing | Production, cloud infrastructure |
+
+### Troubleshooting
+
+#### Local Deployment Issues
+
+**Problem**: No patients found
+- **Solution**: Verify `DATA_DIRS` environment variable or default paths exist
+- **Check**: `ls data/training_data1_v2/` shows patient directories
+
+**Problem**: Permission denied reading files
+- **Solution**: Ensure API process has read permissions on data directories
+
+#### GCS Deployment Issues
+
+**Problem**: "GCS handler is not available"
+- **Solution**: Check GCS credentials: `gcloud auth application-default login`
+- **Check**: Verify `BRATS_BUCKET` environment variable is set
+- **Verify**: `google-cloud-storage` package is installed
+
+**Problem**: "Failed to connect to GCS"
+- **Solution**: Check network connectivity and firewall rules
+- **Verify**: Service account has `Storage Object Viewer` role on bucket
+- **Check**: Bucket name is correct and accessible
+
+**Problem**: Slow patient listing/download
+- **Solution**: Normal for first request (downloads from GCS)
+- **Optimize**: Subsequent requests use cache (much faster)
+- **Consider**: Pre-warm cache by downloading common patients
+
+---
+
 ## File Reference
 
 ### Training Code (`code/`)
@@ -1292,6 +1694,7 @@ Once a patient is converted, subsequent UI requests return instantly by loading 
 | `main.py` | FastAPI server, REST endpoints | FastAPI app, endpoints |
 | `dicom_converter.py` | NIfTI → DICOM conversion | `convert_patient_to_dicom()`, `nifti_to_dicom_series()`, `create_dicom_seg()` |
 | `orthanc_client.py` | Orthanc PACS interface | `OrthancClient`, upload methods |
+| `gcs_data_handler.py` | GCS data access and caching | `GCSDataHandler`, `list_patients()`, `download_patient()` |
 | `static/index.html` | Patient selector UI | HTML/JS interface |
 
 ### Configuration (`pacs-bridge/`)
