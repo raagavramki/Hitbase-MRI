@@ -1,0 +1,71 @@
+# Cloud Build configuration for GCP deployment
+# Builds React frontend + FastAPI backend and deploys to Cloud Run
+
+steps:
+  # Step 1: Install frontend dependencies
+  - name: 'node:18'
+    dir: 'frontend'
+    entrypoint: 'npm'
+    args: ['ci']
+    id: 'install-frontend-deps'
+
+  # Step 2: Build frontend
+  - name: 'node:18'
+    dir: 'frontend'
+    entrypoint: 'npm'
+    args: ['run', 'build']
+    id: 'build-frontend'
+    waitFor: ['install-frontend-deps']
+
+  # Step 3: Build Docker image (multi-stage build includes frontend)
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      [
+        'build',
+        '-t',
+        'gcr.io/$PROJECT_ID/brats-api:$COMMIT_SHA',
+        '-t',
+        'gcr.io/$PROJECT_ID/brats-api:latest',
+        '.',
+      ]
+    id: 'build-docker'
+    waitFor: ['build-frontend']
+
+  # Step 4: Push image to Container Registry
+  - name: 'gcr.io/cloud-builders/docker'
+    args: ['push', 'gcr.io/$PROJECT_ID/brats-api:$COMMIT_SHA']
+    id: 'push-docker'
+    waitFor: ['build-docker']
+
+  # Step 5: Deploy to Cloud Run
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    entrypoint: 'gcloud'
+    args:
+      - 'run'
+      - 'deploy'
+      - 'brats-api'
+      - '--image=gcr.io/$PROJECT_ID/brats-api:$COMMIT_SHA'
+      - '--region=us-central1'
+      - '--platform=managed'
+      - '--allow-unauthenticated'
+      - '--memory=4Gi'
+      - '--cpu=2'
+      - '--timeout=120s'
+      - '--set-env-vars=ORTHANC_URL=${_ORTHANC_URL},BRATS_BUCKET=${_BRATS_BUCKET}'
+    id: 'deploy-cloud-run'
+    waitFor: ['push-docker']
+
+images:
+  - 'gcr.io/$PROJECT_ID/brats-api:$COMMIT_SHA'
+  - 'gcr.io/$PROJECT_ID/brats-api:latest'
+
+timeout: '1200s' # 20 minutes
+
+# Substitutions (set these in Cloud Build trigger or via --substitutions flag)
+substitutions:
+  _ORTHANC_URL: 'https://orthanc-PROJECT_NUMBER.us-central1.run.app'
+  _BRATS_BUCKET: 'brats-data'
+
+options:
+  machineType: 'E2_HIGHCPU_8'
+  logging: CLOUD_LOGGING_ONLY
