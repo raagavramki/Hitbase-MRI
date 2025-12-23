@@ -328,7 +328,7 @@ def setup_wandb(config: TrainingConfig, model_type: str = "base"):
     if config.experiment_name is None:
         import datetime
         timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-        config.experiment_name = f"swin_unetr_{model_type}_{timestamp}"
+        config.experiment_name = f"exp_{model_type}_{timestamp}"
     
     # Initialize WandB
     run = wandb.init(
