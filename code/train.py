@@ -283,9 +283,8 @@ class TrainingConfig:
         self.use_amp = True  # Automatic Mixed Precision for faster training
         
         # ==================== WandB Configuration ====================
-        self.use_wandb = False  # Enable Weights & Biases logging
-        self.wandb_project = "brats-2024-segmentation"
-        self.wandb_entity = None  # Your WandB username/team
+        self.use_wandb = True  # Enable Weights & Biases logging
+        self.wandb_project = "Hitbase-MRI"
         self.experiment_name = None  # Will be auto-generated if None
     
     def to_dict(self) -> dict:
@@ -334,7 +333,6 @@ def setup_wandb(config: TrainingConfig, model_type: str = "base"):
     # Initialize WandB
     run = wandb.init(
         project=config.wandb_project,
-        entity=config.wandb_entity,
         name=config.experiment_name,
         config=config.to_dict(),
         tags=[model_type, config.model_name],
