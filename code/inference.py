@@ -592,6 +592,10 @@ def run_inference_from_checkpoint(
     device: Optional[torch.device] = None,
     use_tta: bool = False,
     batch_mode: bool = True,
+    use_gcs: bool = False,
+    gcs_bucket: Optional[str] = None,
+    gcs_data_prefix: Optional[str] = None,
+    gcs_output_prefix: str = "inference_masks/",
 ):
     """
     Convenience function to run inference from a checkpoint.
@@ -604,19 +608,56 @@ def run_inference_from_checkpoint(
     If segmentation labels are present (seg.nii.gz), per-subject Dice is
     computed and written to metrics.csv in the output directory.
 
+    Supports GCS mode for cloud-based inference:
+    - Downloads checkpoint from GCS if checkpoint_path starts with "gs://"
+    - Prefetches data from GCS if use_gcs=True
+    - Uploads results to GCS after inference
+
     Args:
-        checkpoint_path: Path to trained model
+        checkpoint_path: Path to trained model (supports gs:// URIs)
         data_dir: Directory containing test/val subjects
         output_dir: Where to save predictions + metrics
         device: Device for inference (auto-detected if None)
         use_tta: Whether to use test-time augmentation
         batch_mode: Currently unused (kept for API compatibility)
+        use_gcs: Enable GCS mode
+        gcs_bucket: GCS bucket name
+        gcs_data_prefix: GCS prefix for input data (e.g., "validation/")
+        gcs_output_prefix: GCS prefix for outputs
     """
     # Auto-detect device
     if device is None:
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     print(f"Using device: {device}")
+
+    # GCS Setup
+    gcs_handler = None
+    if use_gcs:
+        from gcs_handle import GCSDataHandler, get_optimal_cache_dir
+
+        gcs_handler = GCSDataHandler(
+            bucket_name=gcs_bucket or "brats-data",
+            cache_dir=get_optimal_cache_dir(),
+        )
+
+        # Download checkpoint if it's a GCS URI
+        if checkpoint_path.startswith("gs://"):
+            print(f"Downloading checkpoint from GCS: {checkpoint_path}")
+            # Parse gs://bucket/path -> checkpoint_name
+            checkpoint_name = checkpoint_path.split("/")[-1]
+            local_checkpoint = gcs_handler.download_checkpoint(
+                checkpoint_name,
+                local_dir="/tmp/checkpoints"
+            )
+            checkpoint_path = str(local_checkpoint)
+
+        # Prefetch data from GCS
+        if gcs_data_prefix:
+            print(f"Prefetching data from gs://{gcs_bucket}/{gcs_data_prefix}")
+            patient_ids = gcs_handler.list_patients(gcs_data_prefix.rstrip("/"))
+            gcs_handler.download_all_subjects(gcs_data_prefix.rstrip("/"), patient_ids)
+            data_dir = str(Path(gcs_handler.cache_dir) / gcs_data_prefix.strip("/"))
 
     # Create inference pipeline
     inference = BraTSInference(
@@ -651,6 +692,27 @@ def run_inference_from_checkpoint(
         metrics_csv_path=metrics_csv_path,
     )
 
+    # Upload results to GCS
+    if use_gcs and gcs_handler:
+        print("\nUploading results to GCS...")
+
+        masks_dir = Path(output_dir) / "masks"
+        if masks_dir.exists():
+            gcs_handler.upload_directory(
+                local_dir=masks_dir,
+                gcs_prefix=gcs_output_prefix,
+                pattern="*.nii.gz",
+            )
+            print(f"✓ Uploaded masks to gs://{gcs_bucket}/{gcs_output_prefix}")
+
+        metrics_path = Path(output_dir) / "metrics.csv"
+        if metrics_path.exists():
+            gcs_handler.upload_file(
+                metrics_path,
+                f"{gcs_output_prefix}metrics.csv"
+            )
+            print(f"✓ Uploaded metrics to gs://{gcs_bucket}/{gcs_output_prefix}metrics.csv")
+
 # Example usage
 if __name__ == "__main__":
     """
@@ -658,16 +720,26 @@ if __name__ == "__main__":
     """
     import argparse
     parser = argparse.ArgumentParser(description="Run inference on BraTS data")
-    parser.add_argument("--checkpoint", required=True, help="Path to model checkpoint")
+    parser.add_argument("--checkpoint", required=True, help="Path to model checkpoint (supports gs:// URIs)")
     parser.add_argument("--data_dir", required=True, help="Directory with test data")
     parser.add_argument("--output_dir", required=True, help="Where to save predictions")
     parser.add_argument("--use_tta", action="store_true", help="Use test-time augmentation")
-    
+
+    # GCS flags
+    parser.add_argument("--gcp", action="store_true", help="Enable GCS mode")
+    parser.add_argument("--gcs_bucket", type=str, default="brats-data", help="GCS bucket name")
+    parser.add_argument("--gcs_data_prefix", type=str, help="GCS data prefix (e.g., 'validation/')")
+    parser.add_argument("--gcs_output_prefix", type=str, default="inference_masks/", help="GCS output prefix")
+
     args = parser.parse_args()
-    
+
     run_inference_from_checkpoint(
         checkpoint_path=args.checkpoint,
         data_dir=args.data_dir,
         output_dir=args.output_dir,
         use_tta=args.use_tta,
+        use_gcs=args.gcp,
+        gcs_bucket=args.gcs_bucket,
+        gcs_data_prefix=args.gcs_data_prefix,
+        gcs_output_prefix=args.gcs_output_prefix,
     )

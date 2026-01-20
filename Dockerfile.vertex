@@ -1,0 +1,36 @@
+# Dockerfile for Vertex AI Training
+# Optimized for BraTS MRI Segmentation Training on Google Cloud
+
+FROM pytorch/pytorch:2.1.0-cuda12.1-cudnn8-runtime
+
+WORKDIR /app
+
+# Install system dependencies
+RUN apt-get update && apt-get install -y \
+    git \
+    wget \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy requirements file
+COPY requirements.txt .
+
+# Install Python dependencies
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Install GCP-specific packages
+RUN pip install --no-cache-dir \
+    google-cloud-storage \
+    google-cloud-aiplatform \
+    requests
+
+# Copy code
+COPY code/ ./code/
+
+# Set Python path
+ENV PYTHONPATH=/app:$PYTHONPATH
+
+# Set entrypoint to training script
+ENTRYPOINT ["python", "code/train.py"]
+
+# Default arguments (can be overridden)
+CMD ["--gcp", "--vertex_ai"]

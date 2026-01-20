@@ -1,0 +1,72 @@
+# Vertex AI Hyperparameter Tuning Configuration
+# For BraTS MRI Segmentation with Swin-UNETR
+
+# Study configuration for Vizier
+studySpec:
+  # Optimization metric
+  metrics:
+    - metricId: val_dice
+      goal: MAXIMIZE  # Maximize validation Dice score
+
+  # Hyperparameters to tune
+  parameters:
+    # Learning rate (log scale)
+    - parameterId: learning_rate
+      doubleValueSpec:
+        minValue: 0.00001
+        maxValue: 0.001
+
+    # Batch size
+    - parameterId: batch_size
+      discreteValueSpec:
+        values: [1, 2]  # Limited by GPU memory
+
+    # Feature size (model capacity)
+    - parameterId: feature_size
+      discreteValueSpec:
+        values: [24, 48]  # 24=smaller/faster, 48=larger/better
+
+    # Accumulation steps
+    - parameterId: accumulation_steps
+      discreteValueSpec:
+        values: [2, 4, 8]
+
+    # Early stopping patience
+    - parameterId: early_stopping_patience
+      discreteValueSpec:
+        values: [15, 25, 35]
+
+  # Algorithm for hyperparameter search
+  algorithm: ALGORITHM_UNSPECIFIED  # Let Vertex AI auto-select
+
+  # Trial configuration
+  maxTrialCount: 20  # Maximum number of trials
+  parallelTrialCount: 4  # Run 4 trials in parallel
+
+# Training job specification
+trialJobSpec:
+  workerPoolSpecs:
+    # Single worker (single GPU training)
+    - machineSpec:
+        machineType: n1-standard-8  # 8 vCPUs, 30GB RAM
+        acceleratorType: NVIDIA_TESLA_V100  # V100 GPU (16GB)
+        acceleratorCount: 1
+
+      replicaCount: 1
+
+      # Container configuration
+      containerSpec:
+        # IMPORTANT: Replace {PROJECT_ID} with your GCP project ID
+        imageUri: gcr.io/{PROJECT_ID}/brats-training:latest
+
+        # Command-line arguments (Vizier parameters injected automatically)
+        args:
+          - --gcp
+          - --vertex_ai
+          - --gcs_bucket=brats-data
+          - --epochs=100  # Limit epochs for faster trials
+          - --learning_rate=$(learning_rate)
+          - --batch_size=$(batch_size)
+          - --feature_size=$(feature_size)
+          - --accumulation_steps=$(accumulation_steps)
+          - --early_stopping_patience=$(early_stopping_patience)

@@ -26,7 +26,7 @@ import sys
 import csv
 import multiprocessing
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Any
 import torch
 import torch.optim as optim
 
@@ -286,7 +286,22 @@ class TrainingConfig:
         self.use_wandb = True  # Enable Weights & Biases logging
         self.wandb_project = "Hitbase-MRI"
         self.experiment_name = None  # Will be auto-generated if None
-    
+
+        # ==================== GCS Configuration ====================
+        self.use_gcs = False  # Enable GCS mode
+        self.gcs_bucket = "brats-data"  # GCS bucket name
+        self.gcs_train_prefix = "training/"
+        self.gcs_val_prefix = "validation/"
+        self.gcs_model_weights_prefix = "model_weights/"
+        self.gcs_cache_dir = None  # Auto-detect optimal location
+        self.gcs_prefetch_all = True  # Prefetch all data at startup
+
+        # ==================== Vertex AI Configuration ====================
+        self.vertex_ai_project = None  # Auto-detect from environment
+        self.vertex_ai_location = "us-central1"
+        self.use_vertex_ai = False  # Auto-detect
+        self.vertex_ai_primary_metric = "val_dice"
+
     def to_dict(self) -> dict:
         """Convert configuration to dictionary for logging."""
         return {k: v for k, v in self.__dict__.items() if not k.startswith('_')}
@@ -444,6 +459,38 @@ def main(args):
     # ==================== Configuration ====================
     config = TrainingConfig()
 
+    # ==================== GCP Environment Detection ====================
+    from gcs_handle import detect_gcp_environment, get_optimal_cache_dir
+
+    gcp_env = detect_gcp_environment()
+
+    if gcp_env["is_gcp"]:
+        print("\n" + "="*60)
+        print("GCP Environment Detected")
+        print("="*60)
+        print(f"Project: {gcp_env['project_id']}")
+        print(f"Zone: {gcp_env['zone']}")
+        print(f"Instance: {gcp_env['instance_name']}")
+        print(f"Local SSD: {gcp_env['has_local_ssd']}")
+
+        # Auto-enable GCS mode on GCP
+        if not args.gcp:
+            print("Auto-enabling GCS mode (running on GCP)")
+            args.gcp = True
+
+    # Detect Vertex AI
+    from vertex_ai_utils import is_vertex_ai_environment, get_vertex_ai_metadata
+
+    if is_vertex_ai_environment():
+        vertex_metadata = get_vertex_ai_metadata()
+        print("\n" + "="*60)
+        print("Vertex AI Environment Detected")
+        print("="*60)
+        print(f"Job ID: {vertex_metadata['job_id']}")
+        print(f"Trial ID: {vertex_metadata.get('trial_id', 'N/A')}")
+        config.use_vertex_ai = True
+        args.gcp = True  # Vertex AI requires GCS
+
     # ==================== Hardware Detection ====================
     if args.profile == "auto":
         hardware = detect_hardware()
@@ -476,10 +523,22 @@ def main(args):
     # Enable WandB if requested
     if args.use_wandb:
         config.use_wandb = True
-    
+
+    # Apply GCP/GCS arguments
+    if args.gcp:
+        config.use_gcs = True
+    if args.gcs_bucket:
+        config.gcs_bucket = args.gcs_bucket
+    if args.gcs_cache_dir:
+        config.gcs_cache_dir = args.gcs_cache_dir
+    if args.vertex_ai:
+        config.use_vertex_ai = True
+    if args.vertex_ai_project:
+        config.vertex_ai_project = args.vertex_ai_project
+
     # Print configuration
     print(config)
-    
+
     # ==================== Device Setup ====================
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Using device: {device}")
@@ -502,7 +561,40 @@ def main(args):
     if torch.cuda.is_available():
         print(f"GPU: {torch.cuda.get_device_name(0)}")
         print(f"GPU Memory: {torch.cuda.get_device_properties(0).total_memory / 1e9:.2f} GB")
-    
+
+    # ==================== GCS Setup and Data Prefetch ====================
+    gcs_handler = None
+    if config.use_gcs:
+        from gcs_handle import GCSDataHandler
+
+        print("\n" + "="*60)
+        print("GCS Configuration")
+        print("="*60)
+
+        # Auto-detect optimal cache directory
+        if config.gcs_cache_dir is None:
+            config.gcs_cache_dir = get_optimal_cache_dir()
+            print(f"Auto-detected cache dir: {config.gcs_cache_dir}")
+
+        gcs_handler = GCSDataHandler(
+            bucket_name=config.gcs_bucket,
+            train_prefix=config.gcs_train_prefix,
+            val_prefix=config.gcs_val_prefix,
+            cache_dir=config.gcs_cache_dir,
+        )
+
+        # Prefetch data
+        if config.gcs_prefetch_all:
+            print("\nPrefetching data from GCS...")
+            train_ids = gcs_handler.list_patients("training")
+            print(f"Found {len(train_ids)} training subjects")
+
+            gcs_handler.download_all_subjects("training", train_ids)
+
+            # Override data_roots to use cache
+            config.data_roots = [str(Path(config.gcs_cache_dir) / "training")]
+            print(f"✓ Using cached data at: {config.data_roots[0]}")
+
     # ==================== Data Preparation ====================
     print("\n" + "="*60)
     print("Preparing Data")
@@ -571,13 +663,23 @@ def main(args):
         early_stopping = EarlyStopping(
             patience=config.early_stopping_patience,
             min_delta=config.early_stopping_min_delta,
-            mode='max',  
+            mode='max',
             verbose=True,
         )
         print(f"\n✓ Early stopping enabled:")
         print(f"  Patience: {config.early_stopping_patience} epochs")
         print(f"  Min delta: {config.early_stopping_min_delta} (0.1% Dice improvement)")
         print(f"  This will save significant compute time on H100!")
+
+    # ==================== Vertex AI Callback Setup ====================
+    vertex_callback = None
+    if config.use_vertex_ai:
+        from vertex_ai_utils import VertexAICallback
+        vertex_callback = VertexAICallback(
+            primary_metric=config.vertex_ai_primary_metric
+        )
+        print(f"\n✓ Vertex AI callback enabled")
+        print(f"  Primary metric: {config.vertex_ai_primary_metric}")
 
     # ==================== Trainer Creation ====================
     trainer = create_trainer(
@@ -594,6 +696,9 @@ def main(args):
         wandb_run=wandb_run,
         hd95_epoch_interval=config.hd95_epoch_interval,
         hd95_max_batches=config.hd95_max_batches,
+        gcs_handler=gcs_handler if config.use_gcs else None,
+        gcs_checkpoint_prefix=config.gcs_model_weights_prefix if config.use_gcs else None,
+        vertex_callback=vertex_callback,
     )
     
     # ==================== Resume from Checkpoint (if specified) ====================
@@ -651,12 +756,23 @@ def main(args):
 
     print(f"\n✓ Training history saved to: {csv_path}")
 
+    # Upload training history to GCS if enabled
+    if config.use_gcs and gcs_handler is not None:
+        try:
+            gcs_csv_path = f"{config.gcs_model_weights_prefix}training_history.csv"
+            gcs_handler.upload_file(csv_path, gcs_csv_path)
+            print(f"✓ Uploaded training history to GCS: gs://{config.gcs_bucket}/{gcs_csv_path}")
+        except Exception as e:
+            print(f"⚠ Failed to upload training history to GCS: {e}")
+
     # ==================== Finalization ====================
     if wandb_run is not None:
         wandb_run.finish()
 
     print("\n✓ Training completed successfully!")
     print(f"Best model saved in: {config.checkpoint_dir}")
+    if config.use_gcs:
+        print(f"Checkpoints also uploaded to: gs://{config.gcs_bucket}/{config.gcs_model_weights_prefix}")
 
 
 if __name__ == "__main__":
@@ -707,6 +823,35 @@ if __name__ == "__main__":
         "--use_wandb",
         action="store_true",
         help="Enable WandB logging"
+    )
+
+    # GCP/GCS flags
+    parser.add_argument(
+        "--gcp",
+        action="store_true",
+        help="Enable GCP Cloud Storage mode (auto-enabled when running on GCP VMs)"
+    )
+    parser.add_argument(
+        "--gcs_bucket",
+        type=str,
+        help="GCS bucket name (default: brats-data)"
+    )
+    parser.add_argument(
+        "--gcs_cache_dir",
+        type=str,
+        help="Override GCS cache directory (auto-detected on GCP VMs)"
+    )
+
+    # Vertex AI flags
+    parser.add_argument(
+        "--vertex_ai",
+        action="store_true",
+        help="Enable Vertex AI integration (auto-detected when running in Vertex AI)"
+    )
+    parser.add_argument(
+        "--vertex_ai_project",
+        type=str,
+        help="GCP project ID for Vertex AI"
     )
 
     args = parser.parse_args()

@@ -16,7 +16,7 @@ flexibility for smaller GPUs through configurable batch sizes and gradient accum
 
 import os
 import time
-from typing import Optional
+from typing import Optional, Any
 import numpy as np
 import torch
 import torch.nn as nn
@@ -62,13 +62,16 @@ class Trainer:
         max_grad_norm: Optional[float] = None,
         use_wandb: bool = False,
         wandb_run=None,
-        amp_dtype: torch.dtype = torch.float16, 
+        amp_dtype: torch.dtype = torch.float16,
         hd95_epoch_interval: int = 15,
         hd95_max_batches: Optional[int] = 8,
+        gcs_handler: Optional[Any] = None,
+        gcs_checkpoint_prefix: Optional[str] = None,
+        vertex_callback: Optional[Any] = None,
     ):
         """
         Initialize the trainer.
-        
+
         Args:
             model: The neural network model to train
             optimizer: Optimizer for updating model weights
@@ -81,6 +84,12 @@ class Trainer:
             max_grad_norm: Maximum gradient norm for clipping (None = no clipping)
             use_wandb: Whether to log to Weights & Biases
             wandb_run: WandB run object for logging
+            amp_dtype: Data type for automatic mixed precision
+            hd95_epoch_interval: Interval for computing Hausdorff distance
+            hd95_max_batches: Max batches for HD95 computation
+            gcs_handler: Optional GCS handler for uploading checkpoints to cloud
+            gcs_checkpoint_prefix: GCS prefix for checkpoints (e.g., "model_weights/")
+            vertex_callback: Optional Vertex AI callback for metrics reporting
         """
         self.model = model
         self.optimizer = optimizer
@@ -92,10 +101,10 @@ class Trainer:
         self.max_grad_norm = max_grad_norm
         self.use_wandb = use_wandb
         self.wandb_run = wandb_run
-        
+
         # Metrics calculator
         self.metrics_calc = MetricsCalculator(include_background=False)
-        
+
         # Training history
         self.train_losses = []
         self.val_losses = []
@@ -104,9 +113,14 @@ class Trainer:
         self.best_val_metric = 0.0
         self.best_epoch = 0
 
-        self.amp_dtype = amp_dtype  
+        self.amp_dtype = amp_dtype
         self.hd95_epoch_interval = hd95_epoch_interval
         self.hd95_max_batches = hd95_max_batches
+
+        # GCS and Vertex AI support
+        self.gcs_handler = gcs_handler
+        self.gcs_checkpoint_prefix = gcs_checkpoint_prefix
+        self.vertex_callback = vertex_callback
 
     
     def train_epoch(
@@ -440,6 +454,10 @@ class Trainer:
                 print(f"  Best Dice: {self.best_val_metric:.4f} (Epoch {self.best_epoch + 1})")
                 print(f"  LR: {train_metrics['learning_rate']:.6f}")
 
+                # Report metrics to Vertex AI (if enabled)
+                if self.vertex_callback is not None:
+                    self.vertex_callback.on_epoch_end(epoch, val_metrics)
+
                 # Check if this is the best model
                 is_best = (epoch == self.best_epoch)
 
@@ -462,6 +480,8 @@ class Trainer:
                     is_best=is_best,
                     save_last=True,
                     early_stopping_state=early_stopping_state,
+                    gcs_handler=self.gcs_handler,
+                    gcs_prefix=self.gcs_checkpoint_prefix,
                 )
 
                 # Check early stopping
@@ -495,6 +515,8 @@ class Trainer:
             },
             save_dir=checkpoint_dir,
             filename="final_model.pth",
+            gcs_handler=self.gcs_handler,
+            gcs_prefix=self.gcs_checkpoint_prefix,
         )
 
         # Print training summary
@@ -526,6 +548,9 @@ def create_trainer(
     wandb_run=None,
     hd95_epoch_interval: int = 15,
     hd95_max_batches: Optional[int] = 8,
+    gcs_handler: Optional[Any] = None,
+    gcs_checkpoint_prefix: Optional[str] = None,
+    vertex_callback: Optional[Any] = None,
 ) -> Trainer:
     """
     Factory function to create a trainer with common settings.
@@ -542,6 +567,11 @@ def create_trainer(
         max_grad_norm: Maximum gradient norm for clipping
         use_wandb: Whether to use WandB logging
         wandb_run: WandB run object
+        hd95_epoch_interval: Interval for computing HD95 metric
+        hd95_max_batches: Max batches for HD95 computation
+        gcs_handler: Optional GCS handler for checkpoint uploads
+        gcs_checkpoint_prefix: GCS prefix for checkpoints
+        vertex_callback: Optional Vertex AI callback
 
     Returns:
         Configured Trainer instance
@@ -562,6 +592,9 @@ def create_trainer(
         amp_dtype=amp_dtype,
         hd95_epoch_interval=hd95_epoch_interval,
         hd95_max_batches=hd95_max_batches,
+        gcs_handler=gcs_handler,
+        gcs_checkpoint_prefix=gcs_checkpoint_prefix,
+        vertex_callback=vertex_callback,
     )
 
     return trainer

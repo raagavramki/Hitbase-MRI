@@ -185,6 +185,8 @@ def save_checkpoint(
     is_best: bool = False,
     save_last: bool = True,
     early_stopping_state: Optional[dict] = None,
+    gcs_handler: Optional[Any] = None,
+    gcs_prefix: Optional[str] = None,
 ) -> str:
     """
     Save a model checkpoint with enhanced functionality.
@@ -196,6 +198,8 @@ def save_checkpoint(
     - Training metrics
     - Early stopping state (optional)
 
+    Optionally uploads checkpoints to Google Cloud Storage if handler provided.
+
     Args:
         model: The model to save
         optimizer: The optimizer to save
@@ -206,6 +210,8 @@ def save_checkpoint(
         is_best: Whether this is the best model so far
         save_last: Whether to also save as last_model.pth
         early_stopping_state: Optional early stopping state to include
+        gcs_handler: Optional GCS handler for uploading to cloud storage
+        gcs_prefix: Optional GCS prefix (e.g., "model_weights/")
 
     Returns:
         Path to the saved checkpoint
@@ -242,6 +248,31 @@ def save_checkpoint(
     if save_last:
         last_path = os.path.join(save_dir, "last_model.pth")
         torch.save(checkpoint, last_path)
+
+    # Upload to GCS if handler provided
+    if gcs_handler is not None and gcs_prefix is not None:
+        uploads = []
+
+        # Collect files to upload
+        if is_best and 'best_path' in locals():
+            uploads.append(("best_model.pth", best_path))
+        if save_last and 'last_path' in locals():
+            uploads.append(("last_model.pth", last_path))
+        if filename and checkpoint_path:
+            uploads.append((filename, checkpoint_path))
+
+        # Upload each file
+        for gcs_name, local_path in uploads:
+            try:
+                gcs_uri = gcs_handler.upload_file(
+                    local_path,
+                    f"{gcs_prefix}{gcs_name}"
+                )
+                print(f"  ↑ GCS: {gcs_uri}")
+            except Exception as e:
+                print(f"  ⚠ GCS upload failed for {gcs_name}: {e}")
+                print(f"    (Local checkpoint still saved: {local_path})")
+                # Continue - training should not fail if upload fails
 
     return checkpoint_path if checkpoint_path else (best_path if is_best else last_path)
 
