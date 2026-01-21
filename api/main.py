@@ -47,13 +47,14 @@ app = FastAPI(
     version="1.0.0"
 )
 
-# Enable CORS for OHIF integration
+# Enable CORS for OHIF integration and frontend (localhost:5173)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=["*"],  # In production, restrict to specific origins
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Volume-Shape", "X-Volume-Dtype", "X-Slice-Index", "X-Slice-Axis", "X-Total-Slices"],
 )
 
 # Mount static files (for patient selector UI)
@@ -61,6 +62,12 @@ app.mount("/static", StaticFiles(directory=str(API_DIR / "static")), name="stati
 
 # Initialize Orthanc client
 orthanc = OrthancClient(base_url=CONFIG["orthanc_url"])
+
+# Mount new routers for custom viewer
+from routers import volumes_router, metadata_router
+
+app.include_router(volumes_router, prefix="/api")
+app.include_router(metadata_router, prefix="/api")
 
 
 # ==================== Request/Response Models ====================
@@ -375,6 +382,15 @@ async def startup_event():
     print(f"\nCache directory: {CONFIG['cache_dir']}")
     print(f"Orthanc URL: {CONFIG['orthanc_url']}")
 
+    # Initialize database for custom viewer
+    from database import init_db, get_database_path
+
+    try:
+        await init_db()
+        print(f"✓ Database initialized at: {get_database_path()}")
+    except Exception as e:
+        print(f"✗ Warning: Database initialization failed: {e}")
+
     # Check Orthanc connection
     if orthanc.health_check():
         print("✓ Orthanc connection successful")
@@ -390,6 +406,12 @@ async def startup_event():
     print("API ready at: http://localhost:8000")
     print("Patient selector: http://localhost:8000/static/index.html")
     print("API docs: http://localhost:8000/docs")
+    print("\nNew Viewer Endpoints:")
+    print("  GET  /api/studies - List studies")
+    print("  POST /api/upload - Upload NIfTI files")
+    print("  GET  /api/volumes/{id}/metadata - Volume metadata")
+    print("  GET  /api/volumes/{id}/slice - Get slice (binary)")
+    print("  GET  /api/volumes/{id}/data - Get full volume (binary)")
     print("=" * 60)
 
 
