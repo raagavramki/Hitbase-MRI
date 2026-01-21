@@ -1,0 +1,193 @@
+import { useState } from 'react';
+import { useStudyList } from '../hooks/useStudyList';
+import { useViewerStore } from '../store/viewer-store';
+import type { Study, Series, Volume } from '../types/api';
+
+interface PatientSidebarProps {
+  onUploadClick: () => void;
+}
+
+/**
+ * PatientSidebar Component
+ *
+ * Displays list of studies and allows selection of series to view.
+ * Automatically detects and loads segmentation volumes when available.
+ */
+export default function PatientSidebar({ onUploadClick }: PatientSidebarProps) {
+  const [selectedStudyId, setSelectedStudyId] = useState<string | null>(null);
+  const { setActiveVolume, setTotalSlices, setSliceIndex } = useViewerStore();
+
+  const { data: studiesData, isLoading, error } = useStudyList();
+
+  /**
+   * Find segmentation volume in a study
+   */
+  const findSegmentationVolume = (study: Study): string | null => {
+    for (const series of study.series) {
+      // Look for SEG modality or "seg" in modality_type
+      if (series.modality === 'SEG' || series.modality_type === 'seg') {
+        if (series.volumes && series.volumes.length > 0) {
+          return series.volumes[0].volume_id;
+        }
+      }
+    }
+    return null;
+  };
+
+  /**
+   * Handle series selection
+   */
+  const handleSeriesSelect = (study: Study, series: Series) => {
+    if (!series.volumes || series.volumes.length === 0) return;
+
+    // Select first volume in series (MR modality)
+    const volume = series.volumes[0];
+
+    // Find segmentation volume if available
+    const segmentationId = findSegmentationVolume(study);
+
+    // Set active volume with segmentation
+    setActiveVolume(volume.volume_id, study.study_id, segmentationId);
+    setTotalSlices(volume.shape_z);
+    setSliceIndex(Math.floor(volume.shape_z / 2)); // Start at middle slice
+  };
+
+  /**
+   * Get readable modality display name
+   */
+  const getModalityLabel = (series: Series): string => {
+    if (series.modality === 'SEG') return 'Segmentation';
+    if (series.modality_type) {
+      const typeMap: Record<string, string> = {
+        t1n: 'T1',
+        t1c: 'T1c (Contrast)',
+        t2w: 'T2',
+        t2f: 'T2-FLAIR',
+      };
+      return typeMap[series.modality_type] || series.modality_type.toUpperCase();
+    }
+    return series.modality;
+  };
+
+  return (
+    <div className="flex h-full w-80 flex-col border-r border-clinical-border bg-clinical-navy">
+      {/* Header */}
+      <div className="border-b border-clinical-border p-4">
+        <h2 className="text-lg font-semibold">Studies</h2>
+        <button
+          onClick={onUploadClick}
+          className="mt-3 w-full rounded bg-clinical-accent px-4 py-2 text-sm font-medium transition hover:bg-clinical-blue"
+        >
+          + Upload NIfTI Files
+        </button>
+      </div>
+
+      {/* Study List */}
+      <div className="flex-1 overflow-y-auto p-4">
+        {isLoading && (
+          <div className="text-clinical-text-dim text-center text-sm">
+            Loading studies...
+          </div>
+        )}
+
+        {error && (
+          <div className="rounded border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-400">
+            Error loading studies
+          </div>
+        )}
+
+        {studiesData && studiesData.studies.length === 0 && (
+          <div className="text-clinical-text-dim text-center text-sm">
+            No studies found. Upload NIfTI files to begin.
+          </div>
+        )}
+
+        {studiesData && studiesData.studies.length > 0 && (
+          <div className="space-y-3">
+            {studiesData.studies.map((study: Study) => {
+              const hasSegmentation = findSegmentationVolume(study) !== null;
+
+              return (
+                <div
+                  key={study.study_id}
+                  className="rounded-lg border border-clinical-border bg-clinical-darkest transition hover:border-clinical-accent/50"
+                >
+                  {/* Study Header */}
+                  <button
+                    onClick={() =>
+                      setSelectedStudyId(
+                        selectedStudyId === study.study_id ? null : study.study_id
+                      )
+                    }
+                    className="w-full p-3 text-left"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="mono text-sm font-semibold">
+                        {study.patient?.patient_name || study.patient_id}
+                      </div>
+                      {hasSegmentation && (
+                        <span className="rounded bg-clinical-accent/20 px-2 py-0.5 text-xs text-clinical-accent">
+                          SEG
+                        </span>
+                      )}
+                    </div>
+                    <div className="mono mt-1 text-xs text-clinical-text-dim">
+                      {new Date(study.study_date).toLocaleDateString()}
+                    </div>
+                    {study.description && (
+                      <div className="mt-1 text-xs text-clinical-text-dim">
+                        {study.description}
+                      </div>
+                    )}
+                  </button>
+
+                  {/* Series List (expanded) */}
+                  {selectedStudyId === study.study_id && (
+                    <div className="border-t border-clinical-border p-3">
+                      <div className="text-xs font-semibold text-clinical-text-dim mb-2">
+                        MR Series
+                      </div>
+                      <div className="space-y-2">
+                        {study.series
+                          .filter((series) => series.modality !== 'SEG') // Hide SEG from series list (auto-loaded)
+                          .map((series: Series) => (
+                            <button
+                              key={series.series_id}
+                              onClick={() => handleSeriesSelect(study, series)}
+                              className="mono w-full rounded bg-clinical-blue/30 px-3 py-2 text-left text-xs transition hover:bg-clinical-accent/50"
+                            >
+                              <div className="font-semibold">
+                                {getModalityLabel(series)}
+                              </div>
+                              <div className="text-clinical-text-dim mt-0.5">
+                                {series.num_instances} slices
+                                {series.volumes && series.volumes.length > 0 && (
+                                  <span className="ml-1">
+                                    · {series.volumes[0].shape_x}×{series.volumes[0].shape_y}
+                                  </span>
+                                )}
+                              </div>
+                            </button>
+                          ))}
+                      </div>
+
+                      {/* Segmentation Info */}
+                      {hasSegmentation && (
+                        <div className="mono mt-3 rounded bg-clinical-accent/10 px-3 py-2 text-xs text-clinical-accent">
+                          <div className="font-semibold">✓ Segmentation Available</div>
+                          <div className="text-clinical-text-dim mt-0.5">
+                            Auto-loaded with MR series
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

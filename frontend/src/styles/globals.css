@@ -1,0 +1,72 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --clinical-darkest: #0d1321;
+    --clinical-navy: #16213e;
+    --clinical-blue: #0f3460;
+    --clinical-accent: #533483;
+    --clinical-text: #e6f0ff;
+    --clinical-text-dim: #94a3b8;
+    --clinical-border: #334e68;
+
+    /* Segmentation colors */
+    --segment-et: #ff3b3b;
+    --segment-snfh: #ffd93b;
+    --segment-netc: #6bcf7f;
+    --segment-rc: #4d9de0;
+  }
+
+  * {
+    @apply border-clinical-border;
+  }
+
+  body {
+    @apply bg-clinical-darkest text-clinical-text font-sans antialiased;
+  }
+
+  /* Medical imaging canvas style */
+  canvas {
+    @apply image-rendering-crisp-edges;
+  }
+}
+
+@layer utilities {
+  .image-rendering-crisp-edges {
+    image-rendering: -webkit-optimize-contrast;
+    image-rendering: crisp-edges;
+  }
+
+  .mono {
+    @apply font-mono;
+  }
+
+  /* Segmentation color utilities */
+  .text-segment-et {
+    color: var(--segment-et);
+  }
+  .text-segment-snfh {
+    color: var(--segment-snfh);
+  }
+  .text-segment-netc {
+    color: var(--segment-netc);
+  }
+  .text-segment-rc {
+    color: var(--segment-rc);
+  }
+
+  .bg-segment-et {
+    background-color: var(--segment-et);
+  }
+  .bg-segment-snfh {
+    background-color: var(--segment-snfh);
+  }
+  .bg-segment-netc {
+    background-color: var(--segment-netc);
+  }
+  .bg-segment-rc {
+    background-color: var(--segment-rc);
+  }
+}
