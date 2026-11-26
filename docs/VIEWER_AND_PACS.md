@@ -1,0 +1,136 @@
+# Viewers: Orthanc PACS + OHIF, and the Custom React Viewer
+
+Consolidated from `VIEWER_QUICKSTART.md`, `INTEGRATION_SUMMARY.md`, `api/README.md`,
+`frontend/README.md`, `frontend/QUICKSTART.md`, the `frontend/PHASE_4*` notes,
+`PORT_CONFIGURATION_FIXED.md`, `DICOM_UID_FIX.md`, `CONVERSION_FIX_STEPS.md`,
+`FIXES_APPLIED.md` and Part II of `documentation.md`.
+
+Two independent ways to look at scans and masks:
+
+1. **PACS route**: NIfTI is converted to DICOM MR series plus DICOM SEG, stored in Orthanc,
+   and viewed in OHIF v3 (2D, MPR and 3D) served by Orthanc's OHIF plugin.
+2. **Custom viewer**: a React app reads NIfTI directly through the FastAPI backend and draws
+   axial slices with a mask overlay. No DICOM involved.
+
+## Ports
+
+| Service | Port | Notes |
+|---|---|---|
+| Orthanc REST + DICOMweb + built-in viewers | 8042 | `/ohif/`, `/volview/index.html`, `/stone-webviewer/index.html`, `/ui/app/` |
+| Orthanc DICOM C-STORE | 4242 | |
+| nginx CORS proxy to Orthanc | 8080 | DICOMweb with CORS headers for external viewers |
+| FastAPI backend | 8000 | patient picker at `/static/index.html`, viewer API at `/api/...` |
+| React dev server | 5173 | proxies `/api` to 8000 |
+
+## Setup (macOS / Linux)
+
+Requirements: Docker (Docker Desktop or OrbStack), Python 3.11, Node 18+.
+
+```bash
+# Python environment for the API
+python3.11 -m venv .venv
+.venv/bin/pip install -r api/requirements.txt     # pins numpy<2 for highdicom 0.22
+
+# PACS stack
+cd pacs-bridge && docker compose up -d && cd ..
+curl -s localhost:8042/system | head              # Orthanc is up
+```
+
+The `.bat` scripts (`setup_api.bat`, `start_viewer.bat`, `stop_viewer.bat`,
+`restart_all.bat`, `test_connections.bat`, `clear_cache_and_restart.bat`) are Windows-only
+equivalents of the commands in this file and are superseded by it.
+
+## 1. PACS route (Orthanc + OHIF)
+
+### Load a scan
+
+```bash
+cd api && ../.venv/bin/uvicorn main:app --port 8000   # FastAPI on :8000
+```
+
+Open `http://localhost:8000/static/index.html`, pick a patient, and click
+"Load Study in OHIF". The API converts the scan (4 MR series + one SEG per present
+class), caches the DICOM in `dicom_cache/<patient_id>/`, uploads to Orthanc and opens
+`http://localhost:8042/ohif/viewer?StudyInstanceUIDs=<uid>`.
+
+To show a predicted mask instead of the ground truth, place it next to the scan as
+`<patient_id>-seg.nii.gz` in a staging folder (symlinks are fine) and add that folder to the
+data directories, or call `dicom_converter.convert_patient_to_dicom()` with the staging
+folder directly.
+
+### View
+
+- **OHIF v3 (recommended):** `http://localhost:8042/ohif/` lists the studies in Orthanc.
+  Open a study, load the SEG to overlay it, and use the layout menu for MPR or the 3D
+  layouts (Cornerstone3D).
+- **VolView:** `http://localhost:8042/volview/index.html` for 3D volume rendering of a series.
+- **Orthanc Explorer 2:** `http://localhost:8042/ui/app/` to browse and delete studies.
+
+Orthanc stores its database in `pacs-bridge/orthanc-db/` (`StorageDirectory` in
+`orthanc.json`), so studies survive container restarts. The earlier standalone OHIF
+container on port 3010 was the legacy OHIF v2 image, which ignored `ohif-config.js`; it was
+removed from `docker-compose.yml` in favour of Orthanc's built-in OHIF v3. `ohif-config.js`
+is no longer used.
+
+### DICOM conversion details (`api/dicom_converter.py`)
+
+- Geometry from the NIfTI affine: `PixelSpacing`, `SliceThickness`,
+  `ImageOrientationPatient`, `ImagePositionPatient` per slice.
+- Deterministic StudyInstanceUID, SeriesInstanceUID and FrameOfReferenceUID per scan
+  (SHA-256 of the patient id, digits only - letters are invalid in DICOM UIDs).
+- One `highdicom` binary SEG per class: NETC (1, green), SNFH (2, yellow), ET (3, red),
+  RC (4, blue). Empty classes are skipped.
+- SOPInstanceUIDs are deterministic too, so re-uploading the same scan does not create
+  duplicates. Orthanc keeps the first copy of an instance: to replace a scan's content
+  (for example a different mask), delete the study first (Orthanc Explorer 2 or
+  `pacs-bridge/reset_orthanc.py`).
+
+### Fixes applied historically
+
+| Problem | Fix |
+|---|---|
+| `FileDataset(filename=...)` TypeError | positional arguments for pydicom `FileDataset` |
+| Upload rejected: "Invalid value for VR UI" | digit-only UID suffixes |
+| StudyID / SeriesDescription too long | truncate to 16 / 64 characters |
+| OHIF on 3000 vs 3010 in different files | standalone OHIF removed; Orthanc's built-in OHIF on 8042 |
+| Browser CORS errors to Orthanc | nginx proxy on 8080 |
+| SEG creation failing on multi-class masks | one binary SEG per class |
+| SEG silently missing on fresh installs | `numpy<2.0` pin (highdicom 0.22 uses `np.float_`) |
+| Duplicate instances on re-upload | deterministic SOPInstanceUIDs |
+| Orthanc data lost on container recreate | `StorageDirectory` set to the mounted `orthanc-db/` |
+| ET and NETC swapped in viewers | label mapping corrected to 1 NETC, 2 SNFH, 3 ET, 4 RC |
+
+## 2. Custom React viewer
+
+```bash
+cd api && ../.venv/bin/python main.py             # backend on :8000
+cd frontend && npm install && npm run dev         # http://localhost:5173
+```
+
+- Patients and studies come from SQLite (`data/viewer_db/viewer.db`); NIfTI uploads go to
+  `data/uploads/`.
+- Features: patient sidebar, NIfTI upload (4 modalities + optional mask), axial slice
+  viewer, window/level, slice navigation, per-label overlay toggles and opacity,
+  keyboard shortcuts.
+- Limitations: axial only, no MPR or 3D (`@cornerstonejs/*` is installed but unused), no
+  model inference from the UI.
+
+### Viewer API (`api/routers/`)
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/patients`, `/api/patients/{id}` | list / get patients |
+| GET | `/api/studies`, `/api/studies/{id}` | list / get studies |
+| POST | `/api/upload`, `/api/upload/single` | upload NIfTI volumes |
+| DELETE | `/api/studies/{id}`, `/api/patients/{id}` | delete |
+| GET | `/api/volumes/{id}/metadata`, `/shape` | volume geometry |
+| GET | `/api/volumes/{id}/slice`, `/data` | slice / full volume bytes |
+| GET | `/api/segmentations/{id}/colormap` | label names and colours |
+
+PACS-route endpoints in `api/main.py`: `GET /health`, `GET /api/patients` (scans on disk),
+`POST /api/request-study`, `GET /api/studies/{patient_id}`, `GET /api/cache/status`,
+`DELETE /api/cache/{patient_id}`.
+
+Note: `/api/patients` is defined both in `api/main.py` (line 196) and in the metadata
+router. The router is included first (`api/main.py:69-70`), so FastAPI serves the router's
+handler and the older one in `main.py` is unreachable.

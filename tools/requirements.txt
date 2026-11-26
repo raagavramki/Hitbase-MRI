@@ -1,0 +1,4 @@
+# tools/report_results.py (CPU only). Compatible with api/requirements.txt (numpy<2).
+pandas>=2.0,<2.3
+matplotlib>=3.7
+scikit-learn>=1.3

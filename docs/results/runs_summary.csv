@@ -1,0 +1,4 @@
+run,label,epochs_completed,best_val_dice,best_epoch,final_val_dice,source
+base_run1,Base run 1,6,0.4838,6,0.4838,code/outputs/log_baserun1.txt
+base_run2,Base run 2,107,0.6597,82,0.6238,code/checkpoints/base_run2/training_history.csv
+data_aug3,Augmented (data_aug3),99,0.7775,74,0.7604,code/checkpoints/data_aug3/training_history.csv
