@@ -120,6 +120,7 @@ export interface SegmentInfo {
   name: string;
   color: string; // Hex color "#RRGGBB"
   opacity: number; // 0.0-1.0
+  description?: string; // Not sent by the API; filled from SEGMENT_DESCRIPTIONS in the UI
 }
 
 export interface SegmentationColormapResponse {

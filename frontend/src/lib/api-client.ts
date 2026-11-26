@@ -15,7 +15,6 @@ import type {
   StudyListResponse,
   PatientListResponse,
   SegmentationColormapResponse,
-  SliceHeaders,
   ParsedSliceHeaders,
   SliceData,
   UploadResponse,
@@ -275,7 +274,7 @@ export async function fetchFullVolume(
   volumeId: string,
   dtype: 'float32' | 'uint16' = 'float32'
 ): Promise<{
-  data: Float32Array | Uint16Array;
+  data: Float32Array | Uint16Array | Int16Array;
   shape: [number, number, number];
 }> {
   const url = `/volumes/${volumeId}/data?dtype=${dtype}`;

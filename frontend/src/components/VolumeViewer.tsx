@@ -26,7 +26,6 @@ export default function VolumeViewer() {
     zoom,
     pan,
     totalSlices,
-    setZoom,
     setPan,
     setWindowLevel,
     setSliceIndex,

@@ -1,6 +1,14 @@
 import { useViewerStore } from '../store/viewer-store';
 import { useSegmentationColormap } from '../hooks/useVolumeData';
 
+// Full names for the BraTS 2024 regions, used when the API colormap has no description.
+const SEGMENT_DESCRIPTIONS: Record<string, string> = {
+  NETC: 'Non-Enhancing Tumor Core',
+  SNFH: 'Surrounding FLAIR Hyperintensity',
+  ET: 'Enhancing Tissue',
+  RC: 'Resection Cavity',
+};
+
 /**
  * SegmentationOverlay Component
  *
@@ -131,7 +139,7 @@ export default function SegmentationOverlay() {
                 <div className="flex-1">
                   <div className="mono text-sm font-semibold">{segment.name}</div>
                   <div className="text-xs text-clinical-text-dim">
-                    {segment.description}
+                    {segment.description ?? SEGMENT_DESCRIPTIONS[segment.name]}
                   </div>
                 </div>
               </div>

@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { useStudyList } from './hooks/useStudyList';
 import { useViewerStore } from './store/viewer-store';
 import VolumeViewer from './components/VolumeViewer';
 import SliceControls from './components/SliceControls';
