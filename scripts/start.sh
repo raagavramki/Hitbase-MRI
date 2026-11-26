@@ -11,7 +11,11 @@ wait_for() {  # url, name, seconds
 }
 port_busy() { lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1; }
 
-[ -x .venv/bin/python ] && [ -d frontend/node_modules ] || { echo "Run 'make setup' first." >&2; exit 1; }
+PY=$(scripts/python.sh) || exit 1
+"$PY" -c "import fastapi, sqlalchemy, aiosqlite, highdicom" 2>/dev/null \
+  || { echo "API packages missing in $PY. Run 'make setup' first." >&2; exit 1; }
+[ -d frontend/node_modules ] || { echo "Run 'make setup' first." >&2; exit 1; }
+echo "Python: $PY"
 
 # 1. Docker (start OrbStack if it is installed and not running)
 if ! docker info >/dev/null 2>&1; then
@@ -29,7 +33,7 @@ if port_busy 8000; then
 else
   (
     cd api
-    nohup ../.venv/bin/python -m uvicorn main:app --port 8000 > ../.run/api.log 2>&1 &
+    nohup "$PY" -m uvicorn main:app --port 8000 > ../.run/api.log 2>&1 &
     echo $! > ../.run/api.pid
   )
 fi

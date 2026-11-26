@@ -24,17 +24,24 @@ Two independent ways to look at scans and masks:
 
 ## Setup (macOS / Linux)
 
-Requirements: Docker (OrbStack or Docker Desktop), Node.js, uv (`brew install uv`).
+Requirements: Docker (OrbStack or Docker Desktop), Node.js, and a conda env or uv.
 
 ```bash
-make setup     # .venv with Python 3.11 + api/tools requirements, frontend npm ci, docker pull
+conda activate hitbase   # the scripts use the active conda env (never base)
+make setup     # api/tools requirements into that env (or a uv .venv), frontend npm ci, docker pull
 make start     # Orthanc + nginx (docker), API on :8000, viewer on :5173; logs in .run/
 make status    # health check of every service
 make stop      # stops everything; Orthanc data stays in pacs-bridge/orthanc-db/
 ```
 
-The scripts behind these targets are in `scripts/`. The API needs Python 3.11 because of
-its pinned versions (fastapi 0.104, pydantic 2.5, highdicom 0.22 with `numpy<2`).
+The scripts behind these targets are in `scripts/`; `scripts/python.sh` picks the
+interpreter (`$PYTHON`, else the active conda env, else `.venv`). The API runs on the
+original stack (Python 3.11, numpy 1.x, pydicom 2.4) and on newer ones (Python 3.12,
+numpy 2, pydicom 3, highdicom 0.27); the DICOM output is identical on both.
+
+Viewer records store absolute file paths. Paths from another machine (for example the
+Windows paths in the original `viewer.db`) are re-anchored at this project's `data/`
+folder when read (`resolve_volume_path` in `api/services/volume_service.py`).
 
 ## 1. PACS route (Orthanc + OHIF)
 

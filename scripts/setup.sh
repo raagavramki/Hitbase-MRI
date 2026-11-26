@@ -6,9 +6,15 @@ cd "$(dirname "$0")/.."
 say()  { printf '\033[1m%s\033[0m\n' "$*"; }
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
-say "1/3 Python environment (.venv, Python 3.11)"
-# The API pins fastapi 0.104 / pydantic 2.5 / highdicom 0.22, which need Python 3.11.
-if command -v uv >/dev/null 2>&1; then
+say "1/3 Python environment"
+if [ -n "${CONDA_PREFIX:-}" ] && [ "${CONDA_DEFAULT_ENV:-base}" != "base" ]; then
+  # Active conda env (e.g. `conda activate hitbase`): add the API/tools packages to it.
+  echo "Using conda env '$CONDA_DEFAULT_ENV' ($CONDA_PREFIX)"
+  "$CONDA_PREFIX/bin/python" -m pip install -q -r api/requirements.txt -r tools/requirements.txt
+elif [ "${CONDA_DEFAULT_ENV:-}" = "base" ]; then
+  fail "conda 'base' is active. Run 'conda activate hitbase' first (or 'conda deactivate' to use a .venv)."
+elif command -v uv >/dev/null 2>&1; then
+  echo "No conda env active: creating .venv (Python 3.11)"
   [ -x .venv/bin/python ] || uv venv -q --python 3.11 .venv
   uv pip install -q --python .venv/bin/python -r api/requirements.txt -r tools/requirements.txt
 elif command -v python3.11 >/dev/null 2>&1; then
@@ -17,8 +23,10 @@ elif command -v python3.11 >/dev/null 2>&1; then
 else
   fail "Python 3.11 not found. Install uv (brew install uv) and re-run."
 fi
-.venv/bin/python -c "import fastapi, highdicom, sqlalchemy, aiosqlite" \
+PY=$(scripts/python.sh)
+"$PY" -c "import fastapi, highdicom, sqlalchemy, aiosqlite" \
   || fail "Python packages did not install correctly."
+echo "Python: $PY"
 
 say "2/3 Frontend packages (frontend/node_modules)"
 command -v npm >/dev/null 2>&1 || fail "Node.js not found. Install it (brew install node)."

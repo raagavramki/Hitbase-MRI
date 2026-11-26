@@ -1,6 +1,6 @@
 # Hitbase-MRI: common commands (macOS / Linux). Run `make` for the list.
 .DEFAULT_GOAL := help
-PY := .venv/bin/python
+PY = $(shell scripts/python.sh)
 
 help:  ## Show this list
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-8s %s\n", $$1, $$2}'
@@ -22,9 +22,11 @@ logs:  ## Follow API and viewer logs
 
 push:  ## Load a case into the PACS: make push CASE=BraTS-GLI-00528-101 [MASK=path.nii.gz]
 	@test -n "$(CASE)" || (echo "Usage: make push CASE=<case id> [MASK=<mask.nii.gz>]"; exit 1)
+	@test -n "$(PY)" || exit 1
 	@$(PY) tools/push_to_pacs.py $(CASE) $(if $(MASK),--mask $(MASK))
 
 report:  ## Rebuild docs/results and docs/img from the training logs (CPU only)
+	@test -n "$(PY)" || exit 1
 	@$(PY) tools/report_results.py
 
 .PHONY: help setup start stop status logs push report

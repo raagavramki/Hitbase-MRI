@@ -61,11 +61,13 @@ separate labelled test set. Tables, HD95 and the split audit are in
 
 ## Run the viewers (macOS / Linux)
 
-Needs Docker (OrbStack or Docker Desktop), Node.js and [uv](https://github.com/astral-sh/uv)
-(`brew install orbstack node uv`).
+Needs Docker (OrbStack or Docker Desktop), Node.js, and a conda env (Python 3.11+) or
+[uv](https://github.com/astral-sh/uv). The scripts use the active conda env; with no env
+active they create `.venv` with uv. Conda `base` is refused on purpose.
 
 ```bash
-make setup                                      # once: Python 3.11 env, frontend packages, PACS images
+conda activate hitbase                          # project env
+make setup                                      # once: API packages, frontend packages, PACS images
 make start                                      # PACS + API + viewer; opens localhost:5173
 make push CASE=BraTS-GLI-00528-101              # load a scan + ground-truth mask into the PACS
 make push CASE=BraTS-GLI-02073-100 \
