@@ -119,16 +119,27 @@ class MetricsCalculator:
         self.hausdorff_metric.reset()
 
 
+# BraTS 2024 GLI label values (post-treatment glioma).
+# Older BraTS releases (2021 and earlier) used 4 for enhancing tumour; in 2024, 4 is the
+# resection cavity and enhancing tissue is 3.
+LABEL_NETC = 1  # non-enhancing tumour core
+LABEL_SNFH = 2  # surrounding non-enhancing FLAIR hyperintensity
+LABEL_ET = 3    # enhancing tissue
+LABEL_RC = 4    # resection cavity
+
+
 def post_process_predictions(
     predictions: np.ndarray,
     min_et_voxels: int = 200,
+    et_label: int = LABEL_ET,
+    replacement_label: int = LABEL_NETC,
 ) -> np.ndarray:
     """
     Post-process segmentation predictions.
 
     This implements the BraTS-specific post-processing:
-    - Remove small Enhancing Tumor (ET) regions that are likely false positives
-    - If ET region is too small, replace with Necrotic Core (NCR)
+    - Remove small Enhancing Tissue (ET) regions that are likely false positives
+    - If the ET region is too small, relabel it as non-enhancing tumour core (NETC)
 
     Background on why this is needed:
     The BraTS evaluation heavily penalizes false positive ET predictions because
@@ -138,17 +149,20 @@ def post_process_predictions(
     Args:
         predictions: Segmentation predictions (D, H, W) with integer labels
         min_et_voxels: Minimum number of voxels for valid ET region
+        et_label: Label value of enhancing tissue (3 in BraTS 2024)
+        replacement_label: Label given to an ET region below the threshold
+            (NETC, 1 in BraTS 2024)
 
     Returns:
         Post-processed predictions
     """
-    # Count ET voxels (label 4 in BraTS)
-    et_mask = (predictions == 4)
+    # Count ET voxels (label 3 in BraTS 2024; label 4 is the resection cavity)
+    et_mask = (predictions == et_label)
     et_voxel_count = et_mask.sum()
 
-    # If ET region is too small, replace with NCR (label 1)
+    # If ET region is too small, replace with NETC
     if et_voxel_count > 0 and et_voxel_count < min_et_voxels:
-        predictions[et_mask] = 1  # Convert ET to NCR
+        predictions[et_mask] = replacement_label
 
     return predictions
 
