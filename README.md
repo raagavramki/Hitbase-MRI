@@ -59,36 +59,40 @@ separate labelled test set. Tables, HD95 and the split audit are in
 | 3 | ET - enhancing tissue | red |
 | 4 | RC - resection cavity | blue |
 
-## Quickstart (macOS / Linux)
+## Run the viewers (macOS / Linux)
 
-Data: download BraTS 2024 GLI from Synapse (data use agreement required) into
+Needs Docker (OrbStack or Docker Desktop), Node.js and [uv](https://github.com/astral-sh/uv)
+(`brew install orbstack node uv`).
+
+```bash
+make setup                                      # once: Python 3.11 env, frontend packages, PACS images
+make start                                      # PACS + API + viewer; opens localhost:5173
+make push CASE=BraTS-GLI-00528-101              # load a scan + ground-truth mask into the PACS
+make push CASE=BraTS-GLI-02073-100 \
+  MASK=code/inference/data_aug3_inference_outputs/masks/BraTS-GLI-02073-100_seg.nii.gz
+make status                                     # which services are up
+make stop
+```
+
+| What | Where |
+|---|---|
+| Custom viewer (React) | http://localhost:5173 |
+| Patient picker, opens OHIF | http://localhost:8000/static/index.html |
+| OHIF v3: 2D, MPR and 3D | http://localhost:8042/ohif/ |
+| Orthanc admin | http://localhost:8042/ui/app/ |
+
+Data: BraTS 2024 GLI from Synapse (data use agreement required) in
 `data/training_data1_v2/`, `data/training_data_additional/`, `data/validation_data/`.
+Model weights (data_aug3, 754 MB) are tracked with Git LFS at
+`code/checkpoints/data_aug3/best_model.pth` (`git lfs pull`).
 
-Model weights: `best_model.pth` (data_aug3, 754 MB) - <!-- link to release asset -->.
-
-### Train and infer
+## Train and infer (GPU machine)
 
 ```bash
-cd code
-./run.sh my_experiment
-python inference.py --checkpoint <best_model.pth> \
+pip install -r code/requirements.txt            # after installing PyTorch for your CUDA version
+cd code && ./run.sh my_experiment
+python inference.py --checkpoint checkpoints/data_aug3/best_model.pth \
   --data_dir ../data/validation_data --output_dir inference/my_run
-```
-
-### PACS + OHIF
-
-```bash
-python3.11 -m venv .venv && .venv/bin/pip install -r api/requirements.txt
-(cd pacs-bridge && docker compose up -d)
-(cd api && ../.venv/bin/uvicorn main:app --port 8000)   # patient picker: localhost:8000/static/index.html
-# picking a patient converts it, uploads to Orthanc and opens OHIF v3 at localhost:8042/ohif/
-```
-
-### Custom viewer
-
-```bash
-(cd api && ../.venv/bin/uvicorn main:app --port 8000)
-(cd frontend && npm ci && npm run dev)          # localhost:5173
 ```
 
 ## Repository layout
@@ -98,8 +102,10 @@ code/          training, inference, metrics (SwinUNETR, MONAI)
 api/           FastAPI: NIfTI->DICOM converter, Orthanc client, viewer API, SQLite models
 frontend/      React + Vite viewer
 pacs-bridge/   docker-compose for Orthanc (with built-in OHIF v3) and an nginx CORS proxy
-tools/         results report (CPU only, reads existing logs)
-docs/          history, results, training, viewer/PACS and GCP guides
+scripts/       setup / start / stop / status, used by the Makefile
+tools/         results report and PACS upload (CPU only)
+deploy/gcp/    optional Vertex AI training image and deployment script
+docs/          history, model, results, training, viewer/PACS and GCP guides
 ```
 
 ## Documentation
@@ -113,7 +119,6 @@ docs/          history, results, training, viewer/PACS and GCP guides
 ## Future directions
 
 - Patient-level split and BraTS region metrics (WT / TC / ET Dice, HD95) on held-out patients.
-- Fix the inference post-processing rule for the BraTS 2024 labels (see docs/HISTORY.md).
 - Run inference and show MPR / 3D views from the custom viewer.
 - Tumour grade classification and draft radiology reports from the segmentations.
 

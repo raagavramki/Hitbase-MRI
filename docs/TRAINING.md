@@ -17,8 +17,8 @@ Consolidated from the earlier training guides and code notes.
 | `run.sh` | Train + infer + summarise one experiment into `outputs/<name>/` |
 | `gcs_handle.py`, `vertex_ai_utils.py` | Optional GCP support (see `GCP_DEPLOYMENT.md`) |
 
-Not part of the pipeline: `h.py` (one-off re-validation script with hard-coded
-`/workspace` paths), `unet-smoke.ipynb`, `seg_overlay.ipynb` (visualisation).
+Notebooks (not part of the pipeline): `data.ipynb` (data exploration), `seg_overlay.ipynb`
+(overlay plots), `unet-smoke.ipynb` (early 3D U-Net smoke test).
 
 ## Data layout
 
@@ -38,10 +38,10 @@ redistributed in this repository.
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install torch            # CUDA build matching your driver
-pip install -r req.txt       # monai, nibabel, pandas, scikit-learn, tqdm, wandb, ...
+pip install -r code/requirements.txt   # monai, nibabel, pandas, scikit-learn, tqdm, wandb
 ```
 
-`req.txt` is unpinned; pin versions before relying on it for reproduction.
+`code/requirements.txt` is unpinned; pin versions before relying on it for reproduction.
 
 ## Train
 
@@ -111,10 +111,10 @@ python inference.py \
 Writes `<subject_id>_seg.nii.gz` per scan, aligned to the input affine. If a `-seg` file
 exists next to the inputs, the mean 4-label Dice is appended to a metrics CSV.
 
-Known issue: post-processing is on by default and relabels label 4 to 1 when label 4 has
-fewer than 200 voxels. That rule assumes the pre-2023 convention (4 = ET); in BraTS 2024,
-4 is the resection cavity. Pass `post_process=False` to `predict_subjects` (or fix
-`metrics.post_process_predictions` to use label 3) until this is corrected.
+Post-processing (on by default): an enhancing-tissue region (label 3) smaller than 200
+voxels is relabelled as NETC (label 1), since small ET islands are usually false positives.
+Until 2026-11-26 the rule targeted label 4 (the BraTS 2021 ET value, which is the resection
+cavity in 2024); the masks saved under `code/inference/` were produced with that old rule.
 
 ## Troubleshooting
 

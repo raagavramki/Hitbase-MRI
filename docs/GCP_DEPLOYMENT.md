@@ -11,7 +11,7 @@ Cloud Run deployment lives on the `gcp-deploy*` branches and is no longer hosted
 
 Code: `code/gcs_handle.py` (GCS download/upload, 8 parallel workers, local-SSD cache,
 GCP auto-detection), `code/vertex_ai_utils.py` (Vertex AI detection, Vizier metric
-reporting), `Dockerfile.vertex`, `vertex_ai_config.yaml`, `deploy_to_gcp.sh`.
+reporting), `deploy/gcp/` (`Dockerfile.vertex`, `vertex_ai_config.yaml`, `deploy_to_gcp.sh`).
 
 ### GCS data source
 
@@ -54,7 +54,7 @@ python code/train.py --gcp --resume_from /tmp/last_model.pth
 
 ```bash
 export PROJECT_ID=<your-project>
-docker build -f Dockerfile.vertex -t gcr.io/$PROJECT_ID/brats-training:latest .
+docker build -f deploy/gcp/Dockerfile.vertex -t gcr.io/$PROJECT_ID/brats-training:latest .
 docker push gcr.io/$PROJECT_ID/brats-training:latest
 
 gcloud ai custom-jobs create --region=us-central1 \
@@ -62,10 +62,10 @@ gcloud ai custom-jobs create --region=us-central1 \
   --worker-pool-spec=machine-type=n1-standard-8,accelerator-type=NVIDIA_TESLA_V100,accelerator-count=1,container-image-uri=gcr.io/$PROJECT_ID/brats-training:latest
 
 gcloud ai hp-tuning-jobs create --region=us-central1 \
-  --config=vertex_ai_config.yaml --display-name=brats-hpo-$(date +%Y%m%d)
+  --config=deploy/gcp/vertex_ai_config.yaml --display-name=brats-hpo-$(date +%Y%m%d)
 ```
 
-`deploy_to_gcp.sh` wraps project setup, bucket creation and data upload interactively.
+`deploy/gcp/deploy_to_gcp.sh` wraps project setup, bucket creation and data upload interactively.
 
 ### Inference from GCS
 

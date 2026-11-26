@@ -123,7 +123,7 @@ batches only (`hd95_epoch_interval=15`, `hd95_max_batches=8`).
   because the HD95 list is shorter than the epoch list. The terminal log is the correct
   source.
 - The README note "epoch 74: HD95 3.40" could not be traced to any log; it was probably
-  recomputed separately (see `h.py`) and is unverified.
+  recomputed separately with a one-off script and is unverified.
 - **The two runs are not like-for-like.** Validation applies the same random ROI crop as
   training (`RandSpatialCropd` in `val` mode), so base_run2 was validated on random
   96-cubed crops and data_aug3 on random 128-cubed crops. The 0.660 to 0.778 gain mixes
@@ -159,9 +159,9 @@ Commits: `710d2aa`, `4c03bdd` masks overlay, `9931949` no space inference.
   where label 4 was enhancing tumour: if label 4 has fewer than 200 voxels it is relabelled
   to 1. In BraTS 2024 label 4 is the resection cavity, so small predicted cavities become
   NETC. None of the 376 saved masks (`base2/` and `data_aug3_inference_outputs/`) has a
-  label-4 region of 1-199 voxels, which is consistent with this having been applied. The
-  fix is to target label 3 (ET) or disable post-processing; existing masks would need
-  re-inference to undo it.
+  label-4 region of 1-199 voxels, which is consistent with this having been applied.
+  Fixed in the code on 2026-11-26 (the rule now targets label 3, ET); the saved masks
+  predate the fix and were not regenerated.
 - Per-region metrics (ET/TC/WT/RC Dice and HD95) were planned and later noted as done in
   the project notes, but `inference.py` only implements the 4-label mean Dice
   (`compute_multiclass_dice`).
@@ -216,7 +216,7 @@ Branches `gcp-deploy` (`a3c8861` .. `fdc644a`), `gcp-deploy-all` (`66e4c61` .. `
   accessible, so the hosted links no longer work.
 - Training side (`45863f3`, on `main`): `code/gcs_handle.py` (GCS I/O, parallel
   downloads, local-SSD cache), `code/vertex_ai_utils.py` (Vertex AI detection and Vizier
-  metric reporting), `Dockerfile.vertex`, `vertex_ai_config.yaml`, `deploy_to_gcp.sh`.
+  metric reporting), `Dockerfile.vertex`, `vertex_ai_config.yaml`, `deploy_to_gcp.sh` (now in `deploy/gcp/`).
   There is no record of a Vertex AI or Vizier job having been run; both training runs
   above used a rented H100.
 
@@ -259,16 +259,21 @@ OHIF/Orthanc.
   curves, HD95 table and split audit from the existing logs (CPU only, no model loaded).
   Output: `docs/results/`, `docs/img/`.
 - **Frontend on macOS.** `frontend/node_modules` had been installed on Windows (Windows-only
-  native Rollup binary); reinstalled with `npm ci`. `npm run dev` works; `npm run build`
-  still fails on 5 pre-existing TypeScript errors (unused variables, one type mismatch).
+  native Rollup binary); reinstalled with `npm ci`.
 - **Images pinned** in `pacs-bridge/docker-compose.yml`: `jodogne/orthanc-plugins:1.12.9`
   (the release current in November 2025) and `ohif/viewer:v4.12.51.21579` (identical to
   the old `latest`).
 - **Repository hygiene.** Line endings normalised to LF (CRLF broke `run.sh` on macOS/Linux),
   local tool folders and `node_modules/` ignored, Git LFS installed for the model weights,
   previously uncommitted viewer work committed, deployment remote removed.
-- **Open issue (not yet fixed).** Inference post-processing relabels small label-4 (RC)
-  regions to NETC; see phase 4.
+- **Inference post-processing fixed.** The small-region rule now targets ET (label 3)
+  instead of label 4 (RC); see phase 4. Saved masks were not regenerated.
+- **macOS setup.** The six Windows `.bat` scripts were replaced by a `Makefile`
+  (`make setup / start / stop / status / push / report`) backed by `scripts/*.sh`, and
+  `tools/push_to_pacs.py` loads any case or predicted mask into Orthanc. GCP files moved
+  to `deploy/gcp/`, training requirements to `code/requirements.txt`; one-off scripts and
+  the unused OHIF v2 config were removed. The frontend's 5 TypeScript errors were fixed,
+  so `npm run build` passes.
 - **PACS.** SOPInstanceUIDs are now deterministic, so re-uploading a scan no longer
   duplicates it. Orthanc's storage now lives in the mounted `pacs-bridge/orthanc-db/`
   (before, it lived inside the container and was lost whenever the container was

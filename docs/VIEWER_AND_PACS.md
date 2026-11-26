@@ -24,39 +24,38 @@ Two independent ways to look at scans and masks:
 
 ## Setup (macOS / Linux)
 
-Requirements: Docker (Docker Desktop or OrbStack), Python 3.11, Node 18+.
+Requirements: Docker (OrbStack or Docker Desktop), Node.js, uv (`brew install uv`).
 
 ```bash
-# Python environment for the API
-python3.11 -m venv .venv
-.venv/bin/pip install -r api/requirements.txt     # pins numpy<2 for highdicom 0.22
-
-# PACS stack
-cd pacs-bridge && docker compose up -d && cd ..
-curl -s localhost:8042/system | head              # Orthanc is up
+make setup     # .venv with Python 3.11 + api/tools requirements, frontend npm ci, docker pull
+make start     # Orthanc + nginx (docker), API on :8000, viewer on :5173; logs in .run/
+make status    # health check of every service
+make stop      # stops everything; Orthanc data stays in pacs-bridge/orthanc-db/
 ```
 
-The `.bat` scripts (`setup_api.bat`, `start_viewer.bat`, `stop_viewer.bat`,
-`restart_all.bat`, `test_connections.bat`, `clear_cache_and_restart.bat`) are Windows-only
-equivalents of the commands in this file and are superseded by it.
+The scripts behind these targets are in `scripts/`. The API needs Python 3.11 because of
+its pinned versions (fastapi 0.104, pydantic 2.5, highdicom 0.22 with `numpy<2`).
 
 ## 1. PACS route (Orthanc + OHIF)
 
 ### Load a scan
 
-```bash
-cd api && ../.venv/bin/uvicorn main:app --port 8000   # FastAPI on :8000
-```
-
-Open `http://localhost:8000/static/index.html`, pick a patient, and click
+With `make start` running, open `http://localhost:8000/static/index.html`, pick a patient, and click
 "Load Study in OHIF". The API converts the scan (4 MR series + one SEG per present
 class), caches the DICOM in `dicom_cache/<patient_id>/`, uploads to Orthanc and opens
 `http://localhost:8042/ohif/viewer?StudyInstanceUIDs=<uid>`.
 
-To show a predicted mask instead of the ground truth, place it next to the scan as
-`<patient_id>-seg.nii.gz` in a staging folder (symlinks are fine) and add that folder to the
-data directories, or call `dicom_converter.convert_patient_to_dicom()` with the staging
-folder directly.
+From the command line (also works for predicted masks):
+
+```bash
+make push CASE=BraTS-GLI-00528-101                 # ground-truth mask
+make push CASE=BraTS-GLI-02073-100 MASK=code/inference/data_aug3_inference_outputs/masks/BraTS-GLI-02073-100_seg.nii.gz
+```
+
+`tools/push_to_pacs.py` symlinks the MR files and the mask into `dicom_cache/_staging/`
+(nothing is written to `data/`), converts, uploads and prints the OHIF link. A case is
+one study in Orthanc, so its ground truth and a prediction cannot both be loaded at once:
+delete the study in Orthanc before switching.
 
 ### View
 
