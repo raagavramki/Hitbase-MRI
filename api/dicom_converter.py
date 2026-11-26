@@ -26,6 +26,11 @@ from highdicom.seg import Segmentation, SegmentDescription
 from highdicom.sr import CodedConcept
 
 
+# pydicom 3 derives the encoding from the Transfer Syntax UID and deprecates the
+# is_little_endian / is_implicit_VR flags; pydicom 2.x still needs them.
+PYDICOM_3 = int(pydicom.__version__.split(".")[0]) >= 3
+
+
 # ==================== UID Generation ====================
 
 def generate_study_uid(patient_id: str) -> str:
@@ -212,8 +217,9 @@ def nifti_to_dicom_series(
             preamble=b"\0" * 128
         )
 
-        ds.is_little_endian = True
-        ds.is_implicit_VR = True
+        if not PYDICOM_3:
+            ds.is_little_endian = True
+            ds.is_implicit_VR = True
 
         # Patient / Study / Series
         # ds.PatientName = patient_id
@@ -258,7 +264,10 @@ def nifti_to_dicom_series(
         ds.SOPInstanceUID = file_meta.MediaStorageSOPInstanceUID
         
         filepath = os.path.join(output_dir, filename)
-        ds.save_as(filepath, write_like_original=False)
+        if PYDICOM_3:
+            ds.save_as(filepath, enforce_file_format=True)
+        else:
+            ds.save_as(filepath, write_like_original=False)
         dicom_files.append(filepath)
 
     return dicom_files
