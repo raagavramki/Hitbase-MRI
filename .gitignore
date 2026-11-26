@@ -9,3 +9,11 @@ code/wandb/*
 
 !code/checkpoints/data_aug3/
 !code/checkpoints/data_aug3/best_model.pth
+node_modules/
+frontend/dist/
+.DS_Store
+.venv/
+__pycache__/
+*.pyc
+pacs-bridge/orthanc-db/
+code/inference/**/*.nii.gz
