@@ -11,8 +11,9 @@ RUN apt-get update && apt-get install -y \
     wget \
     && rm -rf /var/lib/apt/lists/*
 
+# Build from the repo root: docker build -f deploy/gcp/Dockerfile.vertex .
 # Copy requirements file
-COPY requirements.txt .
+COPY code/requirements.txt requirements.txt
 
 # Install Python dependencies
 RUN pip install --no-cache-dir -r requirements.txt

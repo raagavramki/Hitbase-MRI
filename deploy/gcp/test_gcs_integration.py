@@ -11,7 +11,7 @@ Usage:
 
 import sys
 import os
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'code'))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'code'))
 
 def test_imports():
     """Test that all required modules can be imported"""

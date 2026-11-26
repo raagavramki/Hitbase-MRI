@@ -1,0 +1,15 @@
+# Training / inference environment (GPU machine). Install PyTorch for your CUDA version first:
+#   https://pytorch.org/get-started/locally/
+monai
+nibabel
+numpy
+pandas
+scikit-learn
+tqdm
+wandb
+requests
+
+# Optional
+# synapseclient          # download BraTS 2024 from Synapse
+# google-cloud-storage   # --gcp data loading (code/gcs_handle.py)
+# google-cloud-aiplatform

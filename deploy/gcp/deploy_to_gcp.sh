@@ -4,6 +4,9 @@
 
 set -e  # Exit on error
 
+# Run from the repo root (this file lives in deploy/gcp/)
+cd "$(dirname "$0")/../.."
+
 # Colors for output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -50,7 +53,7 @@ read -r choice
 case $choice in
     1)
         echo -e "\n${YELLOW}Building Docker image...${NC}"
-        docker build -f Dockerfile.vertex -t "gcr.io/$PROJECT_ID/brats-training:latest" .
+        docker build -f deploy/gcp/Dockerfile.vertex -t "gcr.io/$PROJECT_ID/brats-training:latest" .
 
         echo -e "\n${YELLOW}Pushing to Google Container Registry...${NC}"
         docker push "gcr.io/$PROJECT_ID/brats-training:latest"
@@ -118,7 +121,7 @@ case $choice in
         echo -e "\n${YELLOW}Submitting Vertex AI Vizier hyperparameter tuning job...${NC}"
 
         # Update config file with project ID
-        sed "s/{PROJECT_ID}/$PROJECT_ID/g" vertex_ai_config.yaml > vertex_ai_config_temp.yaml
+        sed "s/{PROJECT_ID}/$PROJECT_ID/g" deploy/gcp/vertex_ai_config.yaml > vertex_ai_config_temp.yaml
 
         JOB_NAME="brats-hpo-$(date +%Y%m%d)"
 
