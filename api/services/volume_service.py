@@ -30,6 +30,34 @@ import warnings
 import numpy as np
 import nibabel as nib
 
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+def resolve_volume_path(file_path: str) -> Path:
+    """
+    Resolve a stored volume path on the current machine.
+
+    The viewer database stores absolute paths. Records created on another machine (for
+    example Windows paths such as C:\\Users\\...\\Hitbase-MRI\\data\\uploads\\...) do not
+    exist here, so the part from the `data` folder onwards is re-anchored at this
+    project's root.
+
+    Args:
+        file_path: Path as stored in the database.
+
+    Returns:
+        A path that exists on this machine, or the original path if no match is found.
+    """
+    path = Path(file_path)
+    if path.exists():
+        return path
+    parts = file_path.replace("\\", "/").split("/")
+    if "data" in parts:
+        candidate = PROJECT_ROOT.joinpath(*parts[parts.index("data"):])
+        if candidate.exists():
+            return candidate
+    return path
+
 
 # ==================== Data Classes ====================
 
@@ -351,7 +379,7 @@ class VolumeService:
             FileNotFoundError: If the file doesn't exist.
             ValueError: If slice_index or axis is out of bounds.
         """
-        path = Path(file_path)
+        path = resolve_volume_path(file_path)
 
         if not path.exists():
             raise FileNotFoundError(f"Volume file not found: {file_path}")
@@ -415,7 +443,7 @@ class VolumeService:
         slice_data = self.read_slice(file_path, slice_index, axis)
 
         # Get volume info for metadata
-        nifti_img = nib.load(str(file_path))
+        nifti_img = nib.load(str(resolve_volume_path(file_path)))
         shape = nifti_img.shape[:3]
 
         metadata = {
@@ -444,7 +472,7 @@ class VolumeService:
         Returns:
             3D numpy array with volume data as float32.
         """
-        path = Path(file_path)
+        path = resolve_volume_path(file_path)
 
         if not path.exists():
             raise FileNotFoundError(f"Volume file not found: {file_path}")
@@ -473,7 +501,7 @@ class VolumeService:
         Returns:
             Tuple of (x, y, z) dimensions.
         """
-        nifti_img = nib.load(str(file_path))
+        nifti_img = nib.load(str(resolve_volume_path(file_path)))
         shape = nifti_img.shape[:3]
         return (int(shape[0]), int(shape[1]), int(shape[2]))
 
