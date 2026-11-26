@@ -21,8 +21,8 @@ import type {
   UploadResponse,
   APIError,
   Axis,
-  AXIS_MAP,
 } from '@/types/api';
+import { AXIS_MAP } from '@/types/api';
 
 // ==================== Base Configuration ====================
 
@@ -251,6 +251,15 @@ export async function uploadFiles(
   });
 
   return handleResponse<UploadResponse>(response);
+}
+
+// ==================== Delete ====================
+
+export async function deleteStudy(studyId: string): Promise<{ status: string; study_id: string; deleted_files: number }> {
+  const response = await fetch(`${API_BASE}/studies/${studyId}?delete_files=true`, {
+    method: 'DELETE',
+  });
+  return handleResponse(response);
 }
 
 // ==================== Full Volume (Use Sparingly) ====================

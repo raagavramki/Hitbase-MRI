@@ -63,17 +63,33 @@ export interface ParsedSliceHeaders {
 
 // ==================== Study / Series ====================
 
+export interface Volume {
+  volume_id: string;
+  shape_x: number;
+  shape_y: number;
+  shape_z: number;
+  is_segmentation: boolean;
+  segmentation_id: string | null;
+}
+
 export interface Series {
   series_id: string;
   modality: string;
   modality_type: string | null;
   description: string | null;
   num_instances: number;
+  volumes: Volume[];
+}
+
+export interface PatientInStudy {
+  patient_id: string;
+  patient_name: string | null;
 }
 
 export interface Study {
   study_id: string;
   patient_id: string;
+  patient: PatientInStudy | null;
   study_date: string | null;
   description: string | null;
   series: Series[];

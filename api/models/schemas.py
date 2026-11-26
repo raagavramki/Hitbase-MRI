@@ -185,6 +185,23 @@ class SeriesResponse(SeriesBase):
     model_config = ConfigDict(from_attributes=True)
 
 
+class VolumeInSeriesResponse(BaseModel):
+    """
+    Schema for volume when nested in series response.
+
+    Minimal volume info needed for selection in the UI.
+    """
+
+    volume_id: str = Field(..., description="Unique volume identifier")
+    shape_x: int = Field(..., description="Volume width in voxels")
+    shape_y: int = Field(..., description="Volume height in voxels")
+    shape_z: int = Field(..., description="Volume depth (slices)")
+    is_segmentation: bool = Field(False, description="Whether this is a segmentation mask")
+    segmentation_id: Optional[str] = Field(None, description="Linked segmentation volume ID")
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class SeriesInStudyResponse(BaseModel):
     """
     Schema for series when nested in study response.
@@ -197,7 +214,8 @@ class SeriesInStudyResponse(BaseModel):
             "modality": "MR",
             "modality_type": "t1n",
             "description": "T1-weighted",
-            "num_instances": 155
+            "num_instances": 155,
+            "volumes": [...]
         }
     """
 
@@ -206,6 +224,16 @@ class SeriesInStudyResponse(BaseModel):
     modality_type: Optional[str] = Field(None, description="Specific modality type")
     description: Optional[str] = Field(None, description="Series description")
     num_instances: int = Field(0, description="Number of slices/instances")
+    volumes: list[VolumeInSeriesResponse] = Field(default_factory=list, description="Volumes in series")
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class PatientInStudyResponse(BaseModel):
+    """Schema for patient info when nested in study response."""
+
+    patient_id: str = Field(..., description="Patient identifier")
+    patient_name: Optional[str] = Field(None, description="Patient display name")
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -219,6 +247,7 @@ class StudyWithSeriesResponse(BaseModel):
 
     study_id: str = Field(..., description="Unique study identifier")
     patient_id: str = Field(..., description="Parent patient ID")
+    patient: Optional[PatientInStudyResponse] = Field(None, description="Patient info")
     study_date: Optional[datetime] = Field(None, description="Date of imaging study")
     description: Optional[str] = Field(None, description="Study description")
     series: list[SeriesInStudyResponse] = Field(default_factory=list, description="List of series")
@@ -392,8 +421,8 @@ class SegmentationLabelCreate(SegmentationLabelBase):
         {
             "volume_id": "seg_def456",
             "label_value": 1,
-            "label_name": "ET",
-            "color_hex": "#FF0000",
+            "label_name": "NETC",
+            "color_hex": "#00FF00",
             "opacity": 0.6
         }
     """
@@ -421,9 +450,9 @@ class SegmentationColormapResponse(BaseModel):
     Example:
         {
             "segments": [
-                {"label": 1, "name": "ET", "color": "#FF0000", "opacity": 0.6},
+                {"label": 1, "name": "NETC", "color": "#00FF00", "opacity": 0.6},
                 {"label": 2, "name": "SNFH", "color": "#FFFF00", "opacity": 0.6},
-                {"label": 3, "name": "NETC", "color": "#00FF00", "opacity": 0.6},
+                {"label": 3, "name": "ET", "color": "#FF0000", "opacity": 0.6},
                 {"label": 4, "name": "RC", "color": "#0000FF", "opacity": 0.6}
             ]
         }

@@ -25,9 +25,11 @@ export default function VolumeViewer() {
     windowLevel,
     zoom,
     pan,
+    totalSlices,
     setZoom,
     setPan,
     setWindowLevel,
+    setSliceIndex,
     segmentationVisible,
     segmentationOpacity,
     segmentVisibility,
@@ -61,6 +63,13 @@ export default function VolumeViewer() {
   const { data: colormap } = useSegmentationColormap(activeSegmentationId, !!activeSegmentationId);
 
   const isLoading = isLoadingSlice || (segmentationVisible && isLoadingSegSlice);
+
+  // Update window/level from metadata when volume changes
+  useEffect(() => {
+    if (metadata) {
+      setWindowLevel(metadata.window_center, metadata.window_width);
+    }
+  }, [metadata, setWindowLevel]);
 
   /**
    * Apply Window/Level transformation to intensity value
@@ -98,7 +107,8 @@ export default function VolumeViewer() {
     const ctx = canvas.getContext('2d', { willReadFrequently: false });
     if (!ctx) return;
 
-    const { data: mrData, shape: mrShape } = sliceData;
+    const mrData = sliceData.data;
+    const mrShape = sliceData.metadata.shape;
     const [height, width] = mrShape;
 
     // Set canvas size to match slice dimensions
@@ -132,7 +142,8 @@ export default function VolumeViewer() {
       colormap &&
       activeSegmentationId
     ) {
-      const { data: segData, shape: segShape } = segSliceData;
+      const segData = segSliceData.data;
+      const segShape = segSliceData.metadata.shape;
       const [segHeight, segWidth] = segShape;
 
       // CRITICAL: Verify dimensions match (Pitfall 5)
@@ -202,20 +213,22 @@ export default function VolumeViewer() {
   }, [renderSlice]);
 
   /**
-   * Mouse wheel for zoom
+   * Mouse wheel for slice navigation (scroll through slices)
    */
   const handleWheel = useCallback((e: WheelEvent) => {
     e.preventDefault();
-    const delta = e.deltaY > 0 ? -0.1 : 0.1;
-    setZoom(Math.max(0.5, Math.min(5, zoom + delta)));
-  }, [zoom, setZoom]);
+    // Scroll down = next slice, scroll up = previous slice
+    const delta = e.deltaY > 0 ? 1 : -1;
+    const newIndex = Math.max(0, Math.min(totalSlices - 1, sliceIndex + delta));
+    setSliceIndex(newIndex);
+  }, [sliceIndex, totalSlices, setSliceIndex]);
 
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
+    const container = containerRef.current;
+    if (!container) return;
 
-    canvas.addEventListener('wheel', handleWheel, { passive: false });
-    return () => canvas.removeEventListener('wheel', handleWheel);
+    container.addEventListener('wheel', handleWheel, { passive: false });
+    return () => container.removeEventListener('wheel', handleWheel);
   }, [handleWheel]);
 
   /**
@@ -282,7 +295,7 @@ export default function VolumeViewer() {
   return (
     <div
       ref={containerRef}
-      className="relative flex h-full w-full items-center justify-center"
+      className="relative flex h-full w-full items-center justify-center p-4"
       style={{ cursor: isDragging ? (dragMode === 'wl' ? 'crosshair' : 'grabbing') : 'crosshair' }}
     >
       {isLoading && (
@@ -295,8 +308,10 @@ export default function VolumeViewer() {
         <>
           <canvas
             ref={canvasRef}
-            className="max-h-full max-w-full"
+            className="h-auto w-auto object-contain"
             style={{
+              maxHeight: 'calc(100% - 80px)', // Leave room for controls
+              maxWidth: '100%',
               transform: `scale(${zoom}) translate(${pan.x / zoom}px, ${pan.y / zoom}px)`,
               transformOrigin: 'center center',
               imageRendering: 'pixelated', // Nearest-neighbor scaling
@@ -318,7 +333,7 @@ export default function VolumeViewer() {
               <div className="absolute left-1/2 top-4 -translate-x-1/2 mono text-sm font-semibold text-clinical-text-dim">
                 A
               </div>
-              <div className="absolute bottom-4 left-1/2 -translate-x-1/2 mono text-sm font-semibold text-clinical-text-dim">
+              <div className="absolute bottom-20 left-1/2 -translate-x-1/2 mono text-sm font-semibold text-clinical-text-dim">
                 P
               </div>
             </>
@@ -326,8 +341,7 @@ export default function VolumeViewer() {
 
           {/* Voxel Info Overlay (top-left) */}
           <div className="absolute left-4 top-4 mono rounded bg-black/70 px-3 py-2 text-xs backdrop-blur">
-            <div>Slice: {sliceIndex + 1}</div>
-            <div>Zoom: {(zoom * 100).toFixed(0)}%</div>
+            <div>Slice: {sliceIndex + 1} / {totalSlices}</div>
             <div>W/L: {windowLevel.width.toFixed(0)} / {windowLevel.center.toFixed(0)}</div>
             {segmentationVisible && activeSegmentationId && (
               <div className="mt-1 text-green-400">Seg: ON</div>

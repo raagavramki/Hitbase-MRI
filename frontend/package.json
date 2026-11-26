@@ -13,6 +13,7 @@
     "@cornerstonejs/core": "^1.67.0",
     "@cornerstonejs/tools": "^1.67.0",
     "@tanstack/react-query": "^5.17.19",
+    "@tanstack/react-query-devtools": "^5.91.2",
     "framer-motion": "^11.0.3",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",

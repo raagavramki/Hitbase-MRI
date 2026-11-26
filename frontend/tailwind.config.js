@@ -19,6 +19,14 @@ export default {
           700: '#00307a',
           800: '#001d47',
           900: '#000a14',
+          // Semantic tokens (matching CSS variables in globals.css)
+          darkest: '#0d1321',
+          navy: '#16213e',
+          blue: '#0f3460',
+          accent: '#533483',
+          text: '#e6f0ff',
+          'text-dim': '#94a3b8',
+          border: '#334e68',
         },
         navy: {
           50: '#f0f4f8',

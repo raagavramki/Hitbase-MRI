@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { useStudyList } from '../hooks/useStudyList';
+import { useStudyList, useDeleteStudy } from '../hooks/useStudyList';
 import { useViewerStore } from '../store/viewer-store';
-import type { Study, Series, Volume } from '../types/api';
+import type { Study, Series } from '../types/api';
 
 interface PatientSidebarProps {
   onUploadClick: () => void;
@@ -15,9 +15,10 @@ interface PatientSidebarProps {
  */
 export default function PatientSidebar({ onUploadClick }: PatientSidebarProps) {
   const [selectedStudyId, setSelectedStudyId] = useState<string | null>(null);
-  const { setActiveVolume, setTotalSlices, setSliceIndex } = useViewerStore();
+  const { setActiveVolume, setTotalSlices, setSliceIndex, activeStudyId, clearActiveVolume } = useViewerStore();
 
   const { data: studiesData, isLoading, error } = useStudyList();
+  const deleteMutation = useDeleteStudy();
 
   /**
    * Find segmentation volume in a study
@@ -69,6 +70,32 @@ export default function PatientSidebar({ onUploadClick }: PatientSidebarProps) {
     return series.modality;
   };
 
+  /**
+   * Handle study deletion
+   */
+  const handleDeleteStudy = async (e: React.MouseEvent, studyId: string) => {
+    e.stopPropagation(); // Prevent expanding the study
+
+    if (!confirm('Delete this study and all its files? This cannot be undone.')) {
+      return;
+    }
+
+    try {
+      await deleteMutation.mutateAsync(studyId);
+      // Clear viewer if this was the active study
+      if (activeStudyId === studyId) {
+        clearActiveVolume();
+      }
+      // Clear selection if this was selected
+      if (selectedStudyId === studyId) {
+        setSelectedStudyId(null);
+      }
+    } catch (error) {
+      console.error('Failed to delete study:', error);
+      alert('Failed to delete study. See console for details.');
+    }
+  };
+
   return (
     <div className="flex h-full w-80 flex-col border-r border-clinical-border bg-clinical-navy">
       {/* Header */}
@@ -113,33 +140,59 @@ export default function PatientSidebar({ onUploadClick }: PatientSidebarProps) {
                   className="rounded-lg border border-clinical-border bg-clinical-darkest transition hover:border-clinical-accent/50"
                 >
                   {/* Study Header */}
-                  <button
-                    onClick={() =>
-                      setSelectedStudyId(
-                        selectedStudyId === study.study_id ? null : study.study_id
-                      )
-                    }
-                    className="w-full p-3 text-left"
-                  >
-                    <div className="flex items-center justify-between">
-                      <div className="mono text-sm font-semibold">
-                        {study.patient?.patient_name || study.patient_id}
+                  <div className="flex items-start">
+                    <button
+                      onClick={() =>
+                        setSelectedStudyId(
+                          selectedStudyId === study.study_id ? null : study.study_id
+                        )
+                      }
+                      className="flex-1 p-3 text-left"
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="mono text-sm font-semibold">
+                          {study.patient?.patient_name || study.patient_id}
+                        </div>
+                        {hasSegmentation && (
+                          <span className="rounded bg-clinical-accent/20 px-2 py-0.5 text-xs text-clinical-accent">
+                            SEG
+                          </span>
+                        )}
                       </div>
-                      {hasSegmentation && (
-                        <span className="rounded bg-clinical-accent/20 px-2 py-0.5 text-xs text-clinical-accent">
-                          SEG
-                        </span>
+                      <div className="mono mt-1 text-xs text-clinical-text-dim">
+                        {study.study_date
+                          ? new Date(study.study_date).toLocaleDateString()
+                          : 'Upload ' + new Date().toLocaleDateString()}
+                      </div>
+                      {study.description && (
+                        <div className="mt-1 text-xs text-clinical-text-dim">
+                          {study.description}
+                        </div>
                       )}
-                    </div>
-                    <div className="mono mt-1 text-xs text-clinical-text-dim">
-                      {new Date(study.study_date).toLocaleDateString()}
-                    </div>
-                    {study.description && (
-                      <div className="mt-1 text-xs text-clinical-text-dim">
-                        {study.description}
-                      </div>
-                    )}
-                  </button>
+                    </button>
+                    {/* Delete Button */}
+                    <button
+                      onClick={(e) => handleDeleteStudy(e, study.study_id)}
+                      disabled={deleteMutation.isPending}
+                      className="p-2 mt-1 mr-1 text-clinical-text-dim hover:text-red-400 transition disabled:opacity-50"
+                      title="Delete study"
+                    >
+                      <svg
+                        xmlns="http://www.w3.org/2000/svg"
+                        className="h-4 w-4"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke="currentColor"
+                        strokeWidth={2}
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                        />
+                      </svg>
+                    </button>
+                  </div>
 
                   {/* Series List (expanded) */}
                   {selectedStudyId === study.study_id && (

@@ -45,6 +45,7 @@ from models.database import (
 from models.schemas import (
     PatientCreate,
     PatientResponse,
+    PatientInStudyResponse,
     StudyCreate,
     StudyResponse,
     StudyWithSeriesResponse,
@@ -54,6 +55,7 @@ from models.schemas import (
     VolumeCreate,
     VolumeResponse,
     VolumeMetadataResponse,
+    VolumeInSeriesResponse,
     SegmentationLabelCreate,
     SegmentationLabelResponse,
     SegmentationColormapResponse,
@@ -263,6 +265,15 @@ class MetadataService:
         Returns:
             List of StudyWithSeriesResponse objects.
         """
+        # Get patient info
+        patient = await self.get_patient(patient_id)
+        patient_info = None
+        if patient:
+            patient_info = PatientInStudyResponse(
+                patient_id=patient.patient_id,
+                patient_name=patient.patient_name,
+            )
+
         result = await self.db.execute(
             select(Study)
             .options(
@@ -280,10 +291,20 @@ class MetadataService:
             has_segmentation = False
 
             for series in study.series_list:
-                # Count instances (volumes)
+                # Build volumes list
+                volumes_list = []
                 num_instances = 0
+
                 for vol in series.volumes:
                     num_instances = vol.shape_z  # Number of slices
+                    volumes_list.append(VolumeInSeriesResponse(
+                        volume_id=vol.volume_id,
+                        shape_x=vol.shape_x,
+                        shape_y=vol.shape_y,
+                        shape_z=vol.shape_z,
+                        is_segmentation=vol.is_segmentation,
+                        segmentation_id=vol.segmentation_id,
+                    ))
 
                 if series.modality == "SEG":
                     has_segmentation = True
@@ -294,11 +315,13 @@ class MetadataService:
                     modality_type=series.modality_type,
                     description=series.series_description,
                     num_instances=num_instances,
+                    volumes=volumes_list,
                 ))
 
             response_list.append(StudyWithSeriesResponse(
                 study_id=study.study_id,
                 patient_id=study.patient_id,
+                patient=patient_info,
                 study_date=study.study_date,
                 description=study.study_description,
                 series=series_list,
