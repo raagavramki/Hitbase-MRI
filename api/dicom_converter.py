@@ -20,7 +20,7 @@ import numpy as np
 import nibabel as nib
 import pydicom
 from pydicom.dataset import Dataset, FileDataset
-from pydicom.uid import generate_uid, ImplicitVRLittleEndian
+from pydicom.uid import generate_uid, ImplicitVRLittleEndian, PYDICOM_IMPLEMENTATION_UID
 import highdicom as hd
 from highdicom.seg import Segmentation, SegmentDescription
 from highdicom.sr import CodedConcept
@@ -59,6 +59,26 @@ def generate_frame_of_reference_uid(patient_id: str) -> str:
     DICOM UIDs can only contain digits (0-9) and dots (.).
     """
     hash_obj = hashlib.sha256(f"frame_{patient_id}".encode())
+    hash_int = int.from_bytes(hash_obj.digest()[:8], byteorder='big')
+    return f"1.2.826.0.1.3680043.8.498.{hash_int}"
+
+
+def generate_instance_uid(*parts: object) -> str:
+    """
+    Generate a deterministic SOP Instance (or tracking) UID from identifying parts.
+
+    Re-converting the same scan yields the same UIDs, so a repeated upload is
+    recognised by Orthanc as the same instances instead of creating duplicates.
+    DICOM UIDs can only contain digits (0-9) and dots (.).
+
+    Args:
+        *parts: Values that identify the instance (e.g. kind, patient ID, series, slice).
+
+    Returns:
+        A UID string under the same root as the study and series UIDs.
+    """
+    key = "_".join(str(p) for p in parts)
+    hash_obj = hashlib.sha256(f"instance_{key}".encode())
     hash_int = int.from_bytes(hash_obj.digest()[:8], byteorder='big')
     return f"1.2.826.0.1.3680043.8.498.{hash_int}"
 
@@ -179,9 +199,11 @@ def nifti_to_dicom_series(
         # Create DICOM dataset
         file_meta = pydicom.dataset.FileMetaDataset()
         file_meta.MediaStorageSOPClassUID = "1.2.840.10008.5.1.4.1.1.4"  # MR Image Storage
-        file_meta.MediaStorageSOPInstanceUID = generate_uid()
+        file_meta.MediaStorageSOPInstanceUID = generate_instance_uid(
+            "mr", patient_id, series_number, slice_idx
+        )
         file_meta.TransferSyntaxUID = ImplicitVRLittleEndian
-        file_meta.ImplementationClassUID = generate_uid()
+        file_meta.ImplementationClassUID = PYDICOM_IMPLEMENTATION_UID
 
         ds = FileDataset(
             filename,
@@ -277,10 +299,12 @@ def create_dicom_seg(
     reference_dicoms.sort(key=lambda x: float(x.ImagePositionPatient[2]))
     
     # 3. Define Segments Info (Label, Name, Color)
+    # BraTS 2024 GLI label values: 1=NETC, 2=SNFH, 3=ET, 4=RC
+    # (verified on ground truth: label 3 is hyperintense on t1c, i.e. enhancing tissue)
     segments_info = [
-        (1, "ET",   (53.24, 80.09, 67.20)),    # Red
+        (1, "NETC", (87.74, -86.18, 83.18)),   # Green
         (2, "SNFH", (97.14, -21.55, 94.48)),   # Yellow
-        (3, "NETC", (87.74, -86.18, 83.18)),   # Green
+        (3, "ET",   (53.24, 80.09, 67.20)),    # Red
         (4, "RC",   (32.30, 79.19, -107.86))   # Blue
     ]
     
@@ -314,7 +338,7 @@ def create_dicom_seg(
                 version="1.0",
                 family=CodedConcept("126105", "DCM", "Artificial Intelligence")
             ),
-            tracking_uid=generate_uid(),
+            tracking_uid=generate_instance_uid("seg-track", patient_id, label_idx, label_name),
             tracking_id=f"{label_name}_Seg"
         )
         desc.RecommendedDisplayCIELabValue = list(cie_lab.value)
@@ -329,7 +353,7 @@ def create_dicom_seg(
             segment_descriptions=[desc],
             series_instance_uid=generate_series_uid(patient_id, 999 + label_idx),
             series_number=999 + label_idx,
-            sop_instance_uid=generate_uid(),
+            sop_instance_uid=generate_instance_uid("seg", patient_id, label_idx, label_name),
             instance_number=1,
             manufacturer="BraTS AI",
             manufacturer_model_name="Swin-UNETR",

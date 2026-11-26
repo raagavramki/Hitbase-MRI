@@ -303,8 +303,8 @@ class SegmentationLabel(Base):
 # Default segmentation label configuration for BraTS data
 # Used when creating new segmentation volumes
 BRATS_DEFAULT_LABELS = [
-    {"label_value": 1, "label_name": "ET", "color_hex": "#FF0000", "opacity": 0.6},
+    {"label_value": 1, "label_name": "NETC", "color_hex": "#00FF00", "opacity": 0.6},
     {"label_value": 2, "label_name": "SNFH", "color_hex": "#FFFF00", "opacity": 0.6},
-    {"label_value": 3, "label_name": "NETC", "color_hex": "#00FF00", "opacity": 0.6},
+    {"label_value": 3, "label_name": "ET", "color_hex": "#FF0000", "opacity": 0.6},
     {"label_value": 4, "label_name": "RC", "color_hex": "#0000FF", "opacity": 0.6},
 ]

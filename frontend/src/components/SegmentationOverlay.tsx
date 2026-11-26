@@ -29,9 +29,10 @@ export default function SegmentationOverlay() {
 
   // Fallback to default BraTS labels if no colormap yet
   const segments = colormap?.segments || [
-    { label: 1, name: 'ET', description: 'Enhancing Tumor', color: '#ff3b3b', opacity: 0.6 },
-    { label: 2, name: 'SNFH', description: 'Surrounding FLAIR', color: '#ffd93b', opacity: 0.6 },
-    { label: 3, name: 'NETC', description: 'Non-Enhancing Core', color: '#6bcf7f', opacity: 0.6 },
+    // BraTS 2024 GLI label values: 1=NETC, 2=SNFH, 3=ET, 4=RC
+    { label: 1, name: 'NETC', description: 'Non-Enhancing Tumor Core', color: '#6bcf7f', opacity: 0.6 },
+    { label: 2, name: 'SNFH', description: 'Surrounding FLAIR Hyperintensity', color: '#ffd93b', opacity: 0.6 },
+    { label: 3, name: 'ET', description: 'Enhancing Tissue', color: '#ff3b3b', opacity: 0.6 },
     { label: 4, name: 'RC', description: 'Resection Cavity', color: '#4d9de0', opacity: 0.6 },
   ];
 
