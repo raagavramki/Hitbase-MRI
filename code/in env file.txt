@@ -1,5 +1,0 @@
-in env file
---run_mode: local or cloud. Point to local, or point to bucket. When pulling, do it through bucket. Unit testing mechanism 
-
-autoswap boolean? In prod for medical or finance: human layer of review. Point this to a UI (OHIF/PACS). If true, we point to new artifact. 
-Else make a notification. A UI Trigger.

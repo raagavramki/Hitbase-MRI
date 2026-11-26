@@ -16,4 +16,5 @@ frontend/dist/
 __pycache__/
 *.pyc
 pacs-bridge/orthanc-db/
-code/inference/**/*.nii.gz
+code/inference/
+.run/
