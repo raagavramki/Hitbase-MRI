@@ -34,8 +34,8 @@ if %errorlevel% equ 0 (
 )
 echo.
 
-echo [4/6] Testing OHIF Viewer (port 3010)...
-curl -s http://localhost:3010 > nul 2>&1
+echo [4/6] Testing OHIF Viewer (Orthanc built-in, port 8042)...
+curl -s http://localhost:8042/ohif/ > nul 2>&1
 if %errorlevel% equ 0 (
     echo ✓ OHIF is running
 ) else (
@@ -62,7 +62,7 @@ echo ========================================
 echo   Service URLs
 echo ========================================
 echo   Orthanc Explorer: http://localhost:8042/app/explorer.html
-echo   OHIF Viewer:      http://localhost:3010
+echo   OHIF Viewer:      http://localhost:8042/ohif/
 echo   Patient Selector: http://localhost:8000/static/index.html
 echo   API Docs:         http://localhost:8000/docs
 echo.

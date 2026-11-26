@@ -1,6 +1,7 @@
 services:
+  # OHIF v3 is served by Orthanc's built-in plugin at http://localhost:8042/ohif/
   orthanc:
-    image: jodogne/orthanc-plugins:latest
+    image: jodogne/orthanc-plugins:1.12.9
     container_name: orthanc
     restart: unless-stopped
     volumes:
@@ -22,21 +23,6 @@ services:
       - "8080:80"     # CORS-safe DICOMweb endpoint visible to browser
     volumes:
       - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
-    networks:
-      - pacs-net
-
-  ohif:
-    image: ohif/viewer:latest
-    container_name: ohif
-    restart: unless-stopped
-    depends_on:
-      - orthanc-nginx
-    ports:
-      - "3010:80"     # OHIF UI
-    volumes:
-      - ./ohif-config.js:/usr/share/nginx/html/ohif-config.js:ro
-    environment:
-      - APP_CONFIG=/usr/share/nginx/html/ohif-config.js
     networks:
       - pacs-net
 

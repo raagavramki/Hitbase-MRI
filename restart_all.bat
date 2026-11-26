@@ -36,7 +36,7 @@ echo   All services restarted!
 echo ========================================
 echo.
 echo   Orthanc PACS:     http://localhost:8042
-echo   OHIF Viewer:      http://localhost:3010
+echo   OHIF Viewer:      http://localhost:8042/ohif/
 echo   Patient Selector: http://localhost:8000/static/index.html
 echo   API Docs:         http://localhost:8000/docs
 echo.
