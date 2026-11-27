@@ -14,6 +14,7 @@
 ################################################################################
 
 set -e  # Exit on error
+set -o pipefail  # A failing command in a `... | tee` pipeline fails the pipeline (not tee's 0)
 
 # --- System Configuration ---
 # Increase file descriptor limit to prevent "Too many open files" errors
@@ -37,6 +38,11 @@ OUTPUT_DIR="./outputs/${RUN_NAME}"
 LOG_FILE="${OUTPUT_DIR}/terminal_log.txt"
 CHECKPOINT_DIR="${OUTPUT_DIR}/checkpoints"
 INFERENCE_DIR="${OUTPUT_DIR}/inference_outputs"
+
+# Training settings: passed to train.py below and written to the run summary
+TRAIN_CONFIG="aug"
+HARDWARE_PROFILE="auto"
+EPOCHS=250
 
 # --- Create output directories ---
 mkdir -p "${OUTPUT_DIR}"
@@ -63,14 +69,13 @@ echo "======================================================================"
 
 # Run training with auto hardware detection
 # Adjust parameters as needed for your setup
+TRAIN_EXIT_CODE=0
 python train.py \
-    --config aug \
-    --profile auto \
+    --config "${TRAIN_CONFIG}" \
+    --profile "${HARDWARE_PROFILE}" \
     --checkpoint_dir "${CHECKPOINT_DIR}" \
-    --epochs 250 \
-    2>&1 | tee -a "${LOG_FILE}"
-
-TRAIN_EXIT_CODE=$?
+    --epochs "${EPOCHS}" \
+    2>&1 | tee -a "${LOG_FILE}" || TRAIN_EXIT_CODE=$?
 
 if [ $TRAIN_EXIT_CODE -ne 0 ]; then
     echo "ERROR: Training failed with exit code ${TRAIN_EXIT_CODE}" | tee -a "${LOG_FILE}"
@@ -116,15 +121,14 @@ if [ ! -d "${TEST_DATA_DIR}" ]; then
     echo "WARNING: Test data directory not found at ${TEST_DATA_DIR}" | tee -a "${LOG_FILE}"
     echo "Skipping inference phase. Please update TEST_DATA_DIR in run.sh" | tee -a "${LOG_FILE}"
 else
-    # Run inference
+    # Run inference (a failure here is reported below but does not stop the packaging phase)
+    INFERENCE_EXIT_CODE=0
     python inference.py \
         --checkpoint "${CHECKPOINT_PATH}" \
         --data_dir "${TEST_DATA_DIR}" \
         --output_dir "${INFERENCE_DIR}" \
         --use_tta \
-        2>&1 | tee -a "${LOG_FILE}"
-
-    INFERENCE_EXIT_CODE=$?
+        2>&1 | tee -a "${LOG_FILE}" || INFERENCE_EXIT_CODE=$?
 
     if [ $INFERENCE_EXIT_CODE -ne 0 ]; then
         echo "WARNING: Inference failed with exit code ${INFERENCE_EXIT_CODE}" | tee -a "${LOG_FILE}"
@@ -154,9 +158,9 @@ SUMMARY_FILE="${OUTPUT_DIR}/run_summary.txt"
     echo "Execution Date: $(date)"
     echo ""
     echo "--- Configuration ---"
-    echo "Training Config: base"
-    echo "Hardware Profile: auto-detected"
-    echo "Epochs: 300"
+    echo "Training Config: ${TRAIN_CONFIG}"
+    echo "Hardware Profile: ${HARDWARE_PROFILE}"
+    echo "Epochs: ${EPOCHS}"
     echo ""
     echo "--- Output Locations ---"
     echo "Checkpoints: ${CHECKPOINT_DIR}"

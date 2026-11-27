@@ -1,15 +1,20 @@
 # Training / inference environment (GPU machine). Install PyTorch for your CUDA version first:
 #   https://pytorch.org/get-started/locally/
-monai
-nibabel
-numpy
-pandas
-scikit-learn
-tqdm
-wandb
-requests
+# (MONAI 1.5+ needs torch >= 2.4.1; if no PyTorch is installed, pip pulls in a default build.)
+# Tested with Python 3.12.15, torch 2.14.1, monai 1.6.1, einops 0.8.2, nibabel 5.3.3, numpy 2.2.6,
+# pandas 2.3.2, scikit-learn 1.7.2, tqdm 4.67.1, requests 2.34.2. wandb is not in that env;
+# 0.31.2 was checked separately in WANDB_MODE=offline and WANDB_MODE=disabled only.
+monai>=1.5,<2        # models.py builds SwinUNETR without img_size (MONAI 1.5+ signature)
+einops>=0.8          # used by MONAI's SwinUNETR at the first forward pass; not a MONAI dependency
+nibabel>=5.2
+numpy>=1.24,<3
+pandas>=2.0,<3
+scikit-learn>=1.3,<2 # train/val split; also installs scipy, which MONAI's HD95 metric needs
+tqdm>=4.67
+requests>=2.31
 
 # Optional
+# wandb                  # experiment tracking; without it train.py logs locally only
 # synapseclient          # download BraTS 2024 from Synapse
 # google-cloud-storage   # --gcp data loading (code/gcs_handle.py)
 # google-cloud-aiplatform

@@ -1,0 +1,20 @@
+# Conda environment for training (code/), the viewer API (api/) and the tools (tools/).
+#
+#   conda env create -f environment.yml
+#   conda activate hitbase
+#   make setup            # frontend packages and PACS images; reuses the active env
+#
+# PyTorch: pip installs the default build that MONAI pulls in. For a specific CUDA build, install
+# PyTorch into the env first (https://pytorch.org/get-started/locally/), then run
+#   pip install -r code/requirements.txt
+# The viewer alone does not need this file: `make setup` without conda creates a small .venv.
+name: hitbase
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - pip
+  - pip:
+      - -r code/requirements.txt
+      - -r api/requirements.txt
+      - -r tools/requirements.txt

@@ -9,8 +9,8 @@ This is the central script that brings together all components:
 - Executes the training loop
 - Supports both baseline and augmented training modes
 
-This is the SINGLE ENTRYPOINT for training. Hardware detection and configuration
-previously in run_training.py has been merged here.
+This is the single entrypoint for training. It also holds hardware detection and the
+per-hardware configuration profiles.
 
 Usage:
     python train.py --config base           # Train with baseline transforms
@@ -18,6 +18,7 @@ Usage:
     python train.py --profile h100          # Force H100 settings
     python train.py --profile auto          # Auto-detect hardware (default)
     python train.py --resume_from checkpoint.pth  # Resume training
+    python train.py --no_wandb              # Train without Weights & Biases logging
 """
 
 import argparse
@@ -40,13 +41,13 @@ if __name__ == "__main__":
         # Start method already set, that's fine
         pass
 
-# Optional: Weights & Biases for experiment tracking
+# Optional: Weights & Biases for experiment tracking.
+# Training runs without it; setup_wandb() prints a warning if logging was requested.
 try:
     import wandb
     WANDB_AVAILABLE = True
 except ImportError:
     WANDB_AVAILABLE = False
-    print("Warning: wandb not installed. Install with: pip install wandb")
 
 # Import our custom modules
 from data_handling import prepare_brats_data, create_data_loaders
@@ -57,7 +58,7 @@ from logging_utils import EarlyStopping
 
 
 # ========================================================================
-# Hardware Detection (merged from run_training.py)
+# Hardware Detection
 # ========================================================================
 
 def detect_hardware() -> dict[str, any]:
@@ -283,7 +284,7 @@ class TrainingConfig:
         self.use_amp = True  # Automatic Mixed Precision for faster training
         
         # ==================== WandB Configuration ====================
-        self.use_wandb = True  # Enable Weights & Biases logging
+        self.use_wandb = True  # Enable Weights & Biases logging (--no_wandb turns it off)
         self.wandb_project = "Hitbase-MRI"
         self.experiment_name = None  # Will be auto-generated if None
 
@@ -335,8 +336,12 @@ def setup_wandb(config: TrainingConfig, model_type: str = "base"):
     Returns:
         WandB run object or None if WandB is not available
     """
-    if not WANDB_AVAILABLE or not config.use_wandb:
+    if not config.use_wandb:
         print("WandB logging disabled")
+        return None
+    if not WANDB_AVAILABLE:
+        print("Warning: wandb is not installed; continuing without Weights & Biases logging "
+              "(`pip install wandb` to enable it, --no_wandb to silence this warning).")
         return None
     
     # Generate experiment name if not provided
@@ -523,6 +528,9 @@ def main(args):
     # Enable WandB if requested
     if args.use_wandb:
         config.use_wandb = True
+    # --no_wandb wins over --use_wandb and over the default
+    if args.no_wandb:
+        config.use_wandb = False
 
     # Apply GCP/GCS arguments
     if args.gcp:
@@ -822,7 +830,13 @@ if __name__ == "__main__":
     parser.add_argument(
         "--use_wandb",
         action="store_true",
-        help="Enable WandB logging"
+        help="Enable WandB logging (already the default; kept for compatibility)"
+    )
+    parser.add_argument(
+        "--no_wandb",
+        action="store_true",
+        help="Disable WandB logging (no account or login needed). "
+             "WANDB_MODE=offline or WANDB_MODE=disabled are honoured as well."
     )
 
     # GCP/GCS flags

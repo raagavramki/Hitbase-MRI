@@ -1,5 +1,10 @@
 # Vertex AI Hyperparameter Tuning Configuration
 # For BraTS MRI Segmentation with Swin-UNETR
+#
+# Only hyperparameters that code/train.py accepts on its command line are tuned here:
+# --learning_rate and --batch_size. feature_size and accumulation_steps are set by the
+# hardware profile (--profile), and early_stopping_patience is fixed in TrainingConfig; none of
+# them is a train.py flag, so they were removed from this file (argparse would reject them).
 
 # Study configuration for Vizier
 studySpec:
@@ -20,21 +25,6 @@ studySpec:
     - parameterId: batch_size
       discreteValueSpec:
         values: [1, 2]  # Limited by GPU memory
-
-    # Feature size (model capacity)
-    - parameterId: feature_size
-      discreteValueSpec:
-        values: [24, 48]  # 24=smaller/faster, 48=larger/better
-
-    # Accumulation steps
-    - parameterId: accumulation_steps
-      discreteValueSpec:
-        values: [2, 4, 8]
-
-    # Early stopping patience
-    - parameterId: early_stopping_patience
-      discreteValueSpec:
-        values: [15, 25, 35]
 
   # Algorithm for hyperparameter search
   algorithm: ALGORITHM_UNSPECIFIED  # Let Vertex AI auto-select
@@ -67,6 +57,3 @@ trialJobSpec:
           - --epochs=100  # Limit epochs for faster trials
           - --learning_rate=$(learning_rate)
           - --batch_size=$(batch_size)
-          - --feature_size=$(feature_size)
-          - --accumulation_steps=$(accumulation_steps)
-          - --early_stopping_patience=$(early_stopping_patience)

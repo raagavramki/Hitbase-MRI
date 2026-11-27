@@ -6,9 +6,12 @@ dicom_cache/
 test_dicom_output/
 *.pth
 code/wandb/*
+predictions/
 
+# Trained weights are not published; of the checkpoint folders only this training log is tracked.
 !code/checkpoints/data_aug3/
-!code/checkpoints/data_aug3/best_model.pth
+code/checkpoints/data_aug3/*
+!code/checkpoints/data_aug3/training_history.csv
 node_modules/
 frontend/dist/
 .DS_Store
