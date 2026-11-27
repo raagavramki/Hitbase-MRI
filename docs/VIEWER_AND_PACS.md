@@ -93,13 +93,12 @@ make demo CHECKPOINT=path/to/best_model.pth
 ```
 
 `tools/demo.py` pushes each case to Orthanc with its ground truth and registers the four
-MR volumes and the ground truth with the custom viewer. If a checkpoint is present
-(default `code/checkpoints/data_aug3/best_model.pth`; the weights are not distributed)
-and the training packages are installed, it first runs the model on cases that have no
-prediction yet and adds the prediction to the PACS study. That step is meant for a GPU
-machine: on a 24 GB Apple laptop one case took about 4.5 minutes and memory use was high.
-Without a checkpoint the cases are loaded with ground truth only, which is the expected
-use on a laptop.
+MR volumes and the ground truth with the custom viewer. A prediction that already
+exists under `predictions/masks/` is added to the PACS study as a second SEG series. By
+default no model is run. Only when `CHECKPOINT=` is given (the weights are not
+distributed) does it first run the model on cases without a prediction; that step is
+meant for a GPU machine, since on a 24 GB Apple laptop one case took about 4.5 minutes
+and memory use was high.
 
 The ten cases are first-timepoint scans from ten patients. They were drawn from the 49
 validation-split scans (38 patients) whose patient has no scan in the training split, by
@@ -118,10 +117,11 @@ make push CASE=BraTS-GLI-02073-100 MASK=path/to/mask.nii.gz # explicit predicted
 of that case already in Orthanc, uploads, and prints the OHIF link. Nothing is written to
 `data/`.
 
-**Patient picker.** `http://localhost:8000/static/index.html` lists every case folder
-under the three data directories and shows which masks exist for each
-(`[ground truth + model prediction]`, `[ground truth]` or `[no mask]`); cases with a
-prediction are listed first. Select a case and click "Load Study in OHIF". The API
+**Patient picker (BraTS DICOM Console).** `http://localhost:8000/static/index.html`
+lists every case folder under the data directories, with a Training / Validation switch
+(training cases have reference labels, the official validation cases do not), a search
+box, and a column showing which masks exist for each case; cases with a prediction are
+listed first. Select a case and click "Convert & Open in OHIF". The API
 converts it on demand (about 4 s per case on the author's machine), uploads it and opens
 OHIF on that study. Conversions are cached in `dicom_cache/` and regenerated when the
 converter version or the prediction file has changed.

@@ -76,13 +76,15 @@ the DICOM output and not the viewers.
   resampling. Oblique volumes keep their direction cosines but are not resampled to a
   standard grid.
 - The converter is not a conformance-tested DICOM implementation. It was checked for
-  geometry with `tools/check_geometry.py`, and one converted case was viewed in OHIF in
-  the 2D layout with its ground-truth SEG. OHIF's MPR and 3D layouts and the display of
-  a model-prediction SEG next to the ground truth were not re-inspected after the
-  2026-11-27 changes.
-- The demonstration set (`make demo`) was defined and its loader written, but the ten
-  cases were not loaded end to end, and model predictions were generated for only two
-  of them. Without a checkpoint the demo shows ground truth only.
+  geometry with `tools/check_geometry.py`, and converted cases were viewed in OHIF in
+  the 2D layout, including one case with its ground-truth SEG and its model-prediction
+  SEG listed as separate series. OHIF's MPR and 3D layouts were opened but their
+  rendering was not confirmed after the 2026-11-27 changes.
+- The demonstration set (`make demo`) loads ten cases with ground truth; only two of
+  them have a model prediction, because the model was not re-run for the others. Model
+  predictions are otherwise shown for the official validation cases, using the masks
+  predicted in 2025 after the orientation correction described in `HISTORY.md`; those
+  cases have no ground truth to compare against.
 - Orthanc and the API have no authentication. They are bound to localhost; this is a
   local research setup, not a hardened deployment.
 

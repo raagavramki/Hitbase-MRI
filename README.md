@@ -9,6 +9,22 @@ smaller React + FastAPI viewer shows scans and masks directly from NIfTI.
 This is a research prototype. It has not been validated for clinical decision-making and
 must not be used for diagnosis or treatment.
 
+## Timeline
+
+| When | What |
+|---|---|
+| Oct 2025 | Data exploration, first 3D U-Net smoke test |
+| Nov 2025 | Training pipeline, baseline and augmented SwinUNETR runs, inference, Orthanc + OHIF bridge |
+| Nov - Dec 2025 | Cloud deployment experiments and the patient console (side branches) |
+| Jan 2026 | Custom React + FastAPI viewer |
+| Nov 2026 | Consolidation, correctness audit and documentation for this public release |
+
+The commit history carries the original dates. The model, the experiments and the
+integration work date from October 2025 to January 2026; the November 2026 commits are
+clean-up, corrections and documentation, listed separately in
+[docs/HISTORY.md](docs/HISTORY.md). The tag `v0-development-2026-01` marks the last
+commit of the original development period.
+
 ## What I set out to do
 
 1. Train a 3D segmentation model on the BraTS 2024 post-treatment glioma data and
@@ -117,8 +133,9 @@ The full record is in [docs/LIMITATIONS.md](docs/LIMITATIONS.md). The main point
   codes for the BraTS classes are approximations, and Orthanc runs without
   authentication, bound to localhost.
 - The custom viewer is axial-only and shows one mask per study.
-- After the November 2026 fixes, OHIF was re-inspected in the 2D layout only; the MPR and
-  3D layouts and the prediction overlay were checked numerically, not visually.
+- After the November 2026 fixes, OHIF was re-inspected in the 2D layout (including
+  ground truth and prediction as separate series); MPR and 3D rendering was not
+  re-confirmed.
 - The cloud deployment files under `deploy/gcp/` are not verified in their current state.
 
 ## What I learned
@@ -164,8 +181,9 @@ the work or discuss access, contact me through my GitHub profile; anything share
 subject to the applicable data use terms.
 
 Nothing in the setup below needs the weights. Without them the viewers show scans with
-their reference labels; with a checkpoint, `make demo` and `code/inference.py` add model
-predictions.
+their reference labels, plus any predicted masks already present under
+`predictions/masks/`. No command runs the model unless a checkpoint is passed
+explicitly.
 
 ## Run the viewers (macOS / Linux)
 
@@ -191,7 +209,7 @@ make stop
 | What | Where |
 |---|---|
 | Custom viewer (React) | http://localhost:5173 |
-| Patient picker, opens the chosen case in OHIF | http://localhost:8000/static/index.html |
+| Patient console: all cases, opens the chosen one in OHIF | http://localhost:8000/static/index.html |
 | OHIF v3: 2D, MPR and 3D | http://localhost:8042/ohif/ |
 | Orthanc admin | http://localhost:8042/ui/app/ |
 

@@ -504,13 +504,21 @@ prediction is included when `predictions/masks/<case>_seg.nii.gz` exists.
 
 ### Other release-preparation changes
 
+- **Patient page.** `main` still served the first, single-list patient selector. The
+  "BraTS DICOM Console" page built in late November and early December 2025 (last
+  version in `bd38aed` on `gcp-deploy-all`) was restored as `api/static/index.html` and
+  pointed at the local API: Training / Validation switch, search, per-case mask
+  availability and OHIF launch. Emoji and status glyphs were removed from the pages and
+  from console output, and the developer-tools overlay from the custom viewer.
+
 - **Demonstration set.** `make demo` (`tools/demo.py`, `tools/demo_cases.txt`) loads ten
   first-timepoint scans from ten patients, drawn from the 49 validation-split scans (38
   patients) whose patient has no scan in the training split. They were chosen by
   farthest-point sampling over ground-truth features only (per-class volumes, class
   presence, tumour centroid), starting from the most typical case; model output was not
-  consulted. The scans, masks and any screenshots are not redistributed. The loader was
-  written but not run end to end during release preparation (see `LIMITATIONS.md`).
+  consulted. The scans, masks and any screenshots are not redistributed. The loader
+  runs no model unless a checkpoint is passed explicitly; during release preparation
+  the ten cases were loaded with ground truth, two of them also with a prediction.
 - **Setup.** `environment.yml` creates the `hitbase` conda environment (Python 3.12).
   `code/requirements.txt` has version bounds and lists `einops`, which MONAI's SwinUNETR
   needs and the previous file omitted. wandb is optional (`--no_wandb`, or leave it
