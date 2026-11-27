@@ -1,0 +1,15 @@
+# Local demonstration cases (case IDs only; the scans are not part of this repository).
+# Ten first-timepoint scans from ten different patients, all from the validation split
+# and none sharing a patient with the training split. They were picked for variety in
+# tumour location and in which classes are present, using the reference labels only;
+# model performance was not looked at. See docs/VIEWER_AND_PACS.md.
+BraTS-GLI-02115-100
+BraTS-GLI-02306-100
+BraTS-GLI-02331-100
+BraTS-GLI-02339-100
+BraTS-GLI-02362-100
+BraTS-GLI-02544-100
+BraTS-GLI-02552-100
+BraTS-GLI-02605-100
+BraTS-GLI-02657-100
+BraTS-GLI-02664-100

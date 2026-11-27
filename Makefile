@@ -20,6 +20,10 @@ status:  ## Check which services are up
 logs:  ## Follow API and viewer logs
 	@tail -f .run/api.log .run/frontend.log
 
+demo:  ## Load the 10 demonstration cases (tools/demo_cases.txt) into the PACS and viewer
+	@test -n "$(PY)" || exit 1
+	@$(PY) tools/demo.py $(if $(CHECKPOINT),--checkpoint $(CHECKPOINT))
+
 push:  ## Load a case into the PACS: make push CASE=BraTS-GLI-00528-101 [MASK=path.nii.gz]
 	@test -n "$(CASE)" || (echo "Usage: make push CASE=<case id> [MASK=<mask.nii.gz>]"; exit 1)
 	@test -n "$(PY)" || exit 1
@@ -29,4 +33,8 @@ report:  ## Rebuild docs/results and docs/img from the training logs (CPU only)
 	@test -n "$(PY)" || exit 1
 	@$(PY) tools/report_results.py
 
-.PHONY: help setup start stop status logs push report
+check:  ## Verify DICOM and prediction geometry on synthetic volumes (no data needed)
+	@test -n "$(PY)" || exit 1
+	@$(PY) tools/check_geometry.py
+
+.PHONY: help setup start stop status logs demo push report check
