@@ -3,13 +3,15 @@
 Uses the API's own converter and Orthanc client. CPU only; no model is run.
 
 Usage (from the repo root, with the PACS running):
-    .venv/bin/python tools/push_to_pacs.py BraTS-GLI-00528-101
-    .venv/bin/python tools/push_to_pacs.py BraTS-GLI-02073-100 \
-        --mask code/inference/data_aug3_inference_outputs/masks/BraTS-GLI-02073-100_seg.nii.gz
+    python tools/push_to_pacs.py BraTS-GLI-00528-101
+    python tools/push_to_pacs.py BraTS-GLI-02073-100 --mask path/to/predicted_seg.nii.gz
 
-Without --mask the case's ground-truth `<case>-seg.nii.gz` is used (if present).
-Re-uploading is safe: instance UIDs are deterministic. Orthanc keeps the first copy of an
-instance, so to replace a case's mask, delete the study in Orthanc first.
+The case's ground-truth `<case>-seg.nii.gz` is converted when the case has one. A model
+prediction is added as a second, separately labelled DICOM SEG series when --mask is
+given, or when `predictions/masks/<case>_seg.nii.gz` exists. The mask must be on the voxel grid
+of the scan (masks written by code/inference.py are).
+
+Any study already in Orthanc for the case is replaced.
 """
 
 from __future__ import annotations
@@ -29,62 +31,54 @@ DATA_DIRS = [
     os.path.join(REPO, "data", "training_data_additional"),
     os.path.join(REPO, "data", "validation_data"),
 ]
-MODALITIES = ["t1n", "t1c", "t2w", "t2f"]
+CACHE_DIR = os.path.join(REPO, "dicom_cache")
+PREDICTION_DIR = os.path.join(REPO, "predictions", "masks")
 
 
-def find_case(case_id: str) -> str:
-    """Return the folder holding the case's NIfTI files."""
-    for root in DATA_DIRS:
-        path = os.path.join(root, case_id)
-        if os.path.isdir(path):
-            return path
-    sys.exit(f"Case {case_id} not found under data/ ({', '.join(DATA_DIRS)})")
+def push_case(case_id: str, orthanc: OrthancClient, mask: str | None = None) -> dict:
+    """Convert a case, replace its study in Orthanc and return the conversion result.
 
+    Args:
+        case_id: Case folder name, e.g. "BraTS-GLI-00528-101".
+        orthanc: Client for the running Orthanc server.
+        mask: Predicted mask to add; defaults to `predictions/masks/<case>_seg.nii.gz`
+            if present.
 
-def stage_with_mask(case_id: str, case_dir: str, mask: str) -> str:
-    """Create dicom_cache/_staging/<case>/ with symlinks to the MR files and the given mask.
-
-    The converter expects `<case>-seg.nii.gz` next to the MR files; symlinks avoid
-    writing anything into data/.
+    Returns:
+        The converter's result dictionary plus the upload statistics under "upload".
     """
-    stage = os.path.join(REPO, "dicom_cache", "_staging", case_id)
-    os.makedirs(stage, exist_ok=True)
-    links = {f"{case_id}-{m}.nii.gz": os.path.join(case_dir, f"{case_id}-{m}.nii.gz")
-             for m in MODALITIES}
-    links[f"{case_id}-seg.nii.gz"] = os.path.abspath(mask)
-    for name, target in links.items():
-        link = os.path.join(stage, name)
-        if os.path.islink(link):
-            os.unlink(link)  # only ever replaces a symlink this script created
-        os.symlink(target, link)
-    return os.path.dirname(stage)
+    if mask is None:
+        default_mask = os.path.join(PREDICTION_DIR, f"{case_id}_seg.nii.gz")
+        mask = default_mask if os.path.isfile(default_mask) else None
+
+    result = convert_patient_to_dicom(case_id, DATA_DIRS, CACHE_DIR, prediction_path=mask)
+    # Orthanc keeps the first copy of an instance it already has, so replace the study.
+    if orthanc.study_exists(result["study_uid"]):
+        orthanc.delete_study(result["study_uid"])
+    result["upload"] = orthanc.upload_dicom_directory(result["dicom_dir"])
+    return result
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("case_id", help="e.g. BraTS-GLI-00528-101")
-    parser.add_argument("--mask", help="predicted mask (.nii.gz) to use instead of ground truth")
+    parser.add_argument("--mask", help="predicted mask (.nii.gz) to add as a model prediction")
     parser.add_argument("--orthanc", default="http://localhost:8042")
     args = parser.parse_args()
 
     orthanc = OrthancClient(args.orthanc)
     if not orthanc.health_check():
         sys.exit(f"Orthanc is not reachable at {args.orthanc}. Run 'make start' first.")
+    if not any(os.path.isdir(os.path.join(root, args.case_id)) for root in DATA_DIRS):
+        sys.exit(f"Case {args.case_id} not found under data/ ({', '.join(DATA_DIRS)})")
+    if args.mask and not os.path.isfile(args.mask):
+        sys.exit(f"Mask not found: {args.mask}")
 
-    case_dir = find_case(args.case_id)
-    if args.mask:
-        if not os.path.isfile(args.mask):
-            sys.exit(f"Mask not found: {args.mask}")
-        search_dirs = [stage_with_mask(args.case_id, case_dir, args.mask)]
-        out_dir = os.path.join(REPO, "dicom_cache", "with_mask")
-    else:
-        search_dirs = [os.path.dirname(case_dir)]
-        out_dir = os.path.join(REPO, "dicom_cache")
-
-    result = convert_patient_to_dicom(args.case_id, search_dirs, out_dir)
-    upload = orthanc.upload_dicom_directory(result["dicom_dir"])
+    result = push_case(args.case_id, orthanc, args.mask)
+    upload = result["upload"]
     print(f"\nUploaded {upload['uploaded']} files ({upload['errors']} errors); "
-          f"segmentation: {'yes' if result['has_segmentation'] else 'no'}")
+          f"ground truth: {'yes' if result['has_segmentation'] else 'no'}, "
+          f"model prediction: {'yes' if result['has_prediction'] else 'no'}")
     print(f"Open: {args.orthanc}/ohif/viewer?StudyInstanceUIDs={result['study_uid']}")
 
 

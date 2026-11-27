@@ -171,18 +171,31 @@ class OrthancClient:
 
     def delete_study(self, study_uid: str) -> bool:
         """
-        Delete a study from Orthanc (useful for testing).
+        Delete a study from Orthanc, identified by its DICOM StudyInstanceUID.
+
+        Orthanc addresses resources by its own identifiers, so the UID is looked up
+        first.
 
         Args:
             study_uid: Study Instance UID to delete
 
         Returns:
-            True if deleted successfully, False otherwise
+            True if a matching study was deleted, False otherwise
         """
         try:
-            response = requests.delete(f"{self.base_url}/studies/{study_uid}")
-            response.raise_for_status()
-            return True
+            lookup = requests.post(
+                f"{self.base_url}/tools/find",
+                json={"Level": "Study", "Query": {"StudyInstanceUID": study_uid}},
+                timeout=10,
+            )
+            lookup.raise_for_status()
+            orthanc_ids = lookup.json()
+            for orthanc_id in orthanc_ids:
+                response = requests.delete(
+                    f"{self.base_url}/studies/{orthanc_id}", timeout=60
+                )
+                response.raise_for_status()
+            return len(orthanc_ids) > 0
         except Exception as e:
             print(f"Error deleting study {study_uid}: {e}")
             return False
