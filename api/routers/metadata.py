@@ -5,10 +5,12 @@ Provides endpoints for:
 - GET /studies: List studies (with optional patient filter)
 - GET /studies/{id}: Get study details with series
 - POST /upload: Upload NIfTI files and create database records
+- DELETE /studies/{id}, /patients/{id}: Remove records and uploaded files
 
-Per VIEWER_ARCHITECTURE.md:
+Notes:
 - Study listing includes series information
 - Upload extracts metadata and stores in SQLite
+- Files are only written to, and deleted from, the upload directory
 
 Usage:
     from routers.metadata import router
@@ -16,6 +18,7 @@ Usage:
 """
 
 import os
+import re
 import shutil
 import tempfile
 from datetime import datetime
@@ -54,6 +57,10 @@ PROJECT_ROOT = API_DIR.parent
 UPLOAD_DIR = PROJECT_ROOT / "data" / "uploads"
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
+# Identifiers that become part of a file or directory name under UPLOAD_DIR:
+# letters, digits, dot, underscore and hyphen, not starting with a dot, 1-64 chars.
+_SAFE_IDENTIFIER = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}")
+
 # Singleton volume service
 _volume_service = VolumeService()
 
@@ -61,6 +68,61 @@ _volume_service = VolumeService()
 def get_volume_service() -> VolumeService:
     """Dependency injection for VolumeService."""
     return _volume_service
+
+
+def _require_safe_identifier(value: str, field: str) -> None:
+    """
+    Reject an identifier that is not safe to use as a path component.
+
+    Args:
+        value: Client-supplied identifier (e.g. a patient ID).
+        field: Name of the field, for the error message.
+
+    Raises:
+        HTTPException 400: The identifier contains other characters than letters,
+            digits, dot, underscore and hyphen, starts with a dot, or is not
+            1-64 characters long.
+    """
+    if not _SAFE_IDENTIFIER.fullmatch(value):
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Invalid {field}: use 1-64 letters, digits, '.', '_' or '-', "
+                "not starting with '.'"
+            ),
+        )
+
+
+def _is_inside(base: Path, path: Path) -> bool:
+    """
+    Check that a path, once symlinks and '..' are resolved, lies strictly inside base.
+
+    Args:
+        base: Directory the path must stay in.
+        path: Path to check; it does not have to exist.
+
+    Returns:
+        True if the resolved path is below the resolved base directory.
+    """
+    return base.resolve() in path.resolve().parents
+
+
+def _require_inside(base: Path, path: Path) -> None:
+    """
+    Reject a path that escapes its base directory.
+
+    Args:
+        base: Directory the path must stay in.
+        path: Path about to be written or deleted.
+
+    Raises:
+        HTTPException 400: The resolved path is not inside base.
+    """
+    if not _is_inside(base, path):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Path escapes the upload directory: {path.name}",
+        )
 
 
 # ==================== Patient Endpoints ====================
@@ -143,8 +205,6 @@ async def list_studies(
     """
     List studies with optional patient filter.
 
-    Per VIEWER_ARCHITECTURE.md API contract for GET /api/studies.
-
     Args:
         patient_id: Optional patient ID to filter by.
         db: Database session (injected).
@@ -218,6 +278,11 @@ async def upload_nifti(
     patient_id: str = Form(..., description="Patient identifier"),
     patient_name: Optional[str] = Form(None, description="Optional patient name"),
     study_description: Optional[str] = Form(None, description="Study description"),
+    segmentation_description: Optional[str] = Form(
+        None,
+        max_length=120,
+        description="What the mask is, e.g. 'Ground truth' or 'Model prediction'",
+    ),
     db: AsyncSession = Depends(get_db),
     volume_service: VolumeService = Depends(get_volume_service),
 ) -> dict:
@@ -227,7 +292,7 @@ async def upload_nifti(
     Handles multiple files for a single patient. Automatically detects
     modality from filename (t1n, t1c, t2w, t2f, seg patterns).
 
-    Per VIEWER_ARCHITECTURE.md upload flow:
+    Upload flow:
     1. Save to temp location
     2. Load with nibabel and extract metadata
     3. Move to permanent storage
@@ -238,6 +303,8 @@ async def upload_nifti(
         patient_id: Patient identifier.
         patient_name: Optional display name.
         study_description: Optional study description.
+        segmentation_description: Optional label for the mask's origin, shown by the
+            viewer next to the overlay so ground truth and model output are not confused.
         db: Database session (injected).
         volume_service: Volume service (injected).
 
@@ -245,10 +312,14 @@ async def upload_nifti(
         Dictionary with upload results including study_id and volume_ids.
 
     Raises:
-        HTTPException 400: Invalid file format or missing required modalities.
+        HTTPException 400: Invalid patient ID, invalid file format, or a file that
+            cannot be read as NIfTI.
         HTTPException 500: Processing error.
     """
     metadata_service = MetadataService(db)
+
+    # The patient ID names the upload directory and the files in it
+    _require_safe_identifier(patient_id, "patient_id")
 
     # Validate files
     if not files:
@@ -263,6 +334,7 @@ async def upload_nifti(
 
     # Create patient directory
     patient_dir = UPLOAD_DIR / patient_id
+    _require_inside(UPLOAD_DIR, patient_dir)
     patient_dir.mkdir(parents=True, exist_ok=True)
 
     # Process each file
@@ -309,6 +381,7 @@ async def upload_nifti(
                 # Move to permanent location
                 final_filename = f"{patient_id}-{detected_modality['key']}.nii.gz"
                 final_path = patient_dir / final_filename
+                _require_inside(patient_dir, final_path)
 
                 shutil.move(tmp_path, str(final_path))
 
@@ -358,7 +431,9 @@ async def upload_nifti(
                         study_id=study.study_id,
                         modality="SEG",
                         modality_type=None,
-                        series_description=pf["modality_info"]["description"],
+                        series_description=(
+                            segmentation_description or pf["modality_info"]["description"]
+                        ),
                     )
                 )
 
@@ -458,10 +533,15 @@ async def upload_single_nifti(
         Dictionary with created volume information.
 
     Raises:
-        HTTPException 400: Invalid file format.
+        HTTPException 400: Invalid file format, or a modality / patient ID that
+            cannot be used in a file name.
         HTTPException 404: Study not found.
     """
     metadata_service = MetadataService(db)
+
+    # The modality (type) becomes part of the stored file name
+    type_suffix = modality_type or modality.lower()
+    _require_safe_identifier(type_suffix, "modality_type" if modality_type else "modality")
 
     # Validate file
     if not (file.filename.endswith(".nii") or file.filename.endswith(".nii.gz")):
@@ -475,8 +555,13 @@ async def upload_single_nifti(
     if not study:
         raise HTTPException(status_code=404, detail=f"Study {study_id} not found")
 
-    # Create patient directory
+    # Create patient directory (the ID comes from the database, which may hold
+    # records created before identifiers were validated)
+    _require_safe_identifier(study.patient_id, "patient_id")
     patient_dir = UPLOAD_DIR / study.patient_id
+    final_path = patient_dir / f"{study.patient_id}-{type_suffix}.nii.gz"
+    _require_inside(UPLOAD_DIR, patient_dir)
+    _require_inside(patient_dir, final_path)
     patient_dir.mkdir(parents=True, exist_ok=True)
 
     # Save to temp and process
@@ -490,10 +575,6 @@ async def upload_single_nifti(
         vol_metadata = volume_service.process_volume_file(tmp_path, compute_full_stats=True)
 
         # Move to permanent location
-        type_suffix = modality_type or modality.lower()
-        final_filename = f"{study.patient_id}-{type_suffix}.nii.gz"
-        final_path = patient_dir / final_filename
-
         shutil.move(tmp_path, str(final_path))
         vol_metadata.file_path = str(final_path)
 
@@ -549,9 +630,13 @@ async def delete_study(
     """
     Delete a study and associated data.
 
+    Volume files are only removed if they are inside the upload directory. A
+    record that points anywhere else (for example at a dataset file) loses its
+    database entry but the file is left on disk.
+
     Args:
         study_id: Study identifier.
-        delete_files: If True, also delete volume files from disk.
+        delete_files: If True, also delete uploaded volume files from disk.
         db: Database session (injected).
 
     Returns:
@@ -580,9 +665,13 @@ async def delete_study(
     if not deleted:
         raise HTTPException(status_code=500, detail="Failed to delete study")
 
-    # Delete files from disk
+    # Delete files from disk, but never outside the upload directory: the paths
+    # come from database records, not from this request
     deleted_files = []
     for path in file_paths:
+        if not _is_inside(UPLOAD_DIR, Path(path)):
+            print(f"Warning: Not deleting {path}: outside the upload directory")
+            continue
         try:
             if os.path.exists(path):
                 os.unlink(path)
@@ -619,8 +708,16 @@ async def delete_patient(
         Status message.
 
     Raises:
+        HTTPException 400: delete_files is set and the patient ID cannot name a
+            directory inside the upload directory.
         HTTPException 404: Patient not found.
     """
+    # Check the directory to remove before anything is deleted
+    patient_dir = UPLOAD_DIR / patient_id
+    if delete_files:
+        _require_safe_identifier(patient_id, "patient_id")
+        _require_inside(UPLOAD_DIR, patient_dir)
+
     service = MetadataService(db)
     patient = await service.get_patient(patient_id)
 
@@ -634,7 +731,6 @@ async def delete_patient(
         raise HTTPException(status_code=500, detail="Failed to delete patient")
 
     # Delete patient directory if exists
-    patient_dir = UPLOAD_DIR / patient_id
     deleted_dir = False
     if delete_files and patient_dir.exists():
         try:

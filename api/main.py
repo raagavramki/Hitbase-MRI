@@ -2,13 +2,18 @@
 FastAPI Backend for BraTS DICOM Viewer Integration
 
 Provides REST API for:
-- Listing available patients
+- Listing the cases available under data/ (patient picker)
 - Converting NIfTI to DICOM (with caching)
 - Uploading to Orthanc PACS
 - Querying study metadata for OHIF
+
+Research prototype for local use: there is no authentication, so the server binds to
+localhost and only accepts browser requests from local origins.
 """
 
 import os
+import re
+import shutil
 from pathlib import Path
 from typing import Optional
 
@@ -17,7 +22,11 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from dicom_converter import convert_patient_to_dicom
+from dicom_converter import (
+    convert_patient_to_dicom,
+    is_conversion_current,
+    seg_output_path,
+)
 from orthanc_client import OrthancClient
 
 
@@ -34,9 +43,15 @@ CONFIG = {
         str(PROJECT_ROOT / "data" / "validation_data"),
     ],
     "cache_dir": str(PROJECT_ROOT / "dicom_cache"),
-    "orthanc_url": "http://localhost:8042",
-    "model_checkpoint": str(PROJECT_ROOT / "code" / "checkpoints" / "base_run2" / "best_model.pth"),
+    # Optional model predictions, one `<case id>_seg.nii.gz` per case, as written by
+    # `python code/inference.py --output_dir predictions` (see also tools/demo.py).
+    "prediction_dir": str(PROJECT_ROOT / "predictions" / "masks"),
+    "orthanc_url": os.environ.get("ORTHANC_URL", "http://localhost:8042"),
 }
+
+# Case folders are named like "BraTS-GLI-00005-100". Identifiers arriving in requests
+# are checked against this pattern before they are used in a filesystem path.
+CASE_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 
 
 # ==================== FastAPI App ====================
@@ -47,14 +62,16 @@ app = FastAPI(
     version="1.0.0"
 )
 
-# Enable CORS for OHIF integration and frontend (localhost:5173)
+# CORS: the React viewer (Vite dev server on :5173) calls this API from another port.
+# Only local origins are allowed; nothing here is meant to be reachable from elsewhere.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # In production, restrict to specific origins
+    allow_origin_regex=r"^http://(localhost|127\.0\.0\.1)(:\d+)?$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["X-Volume-Shape", "X-Volume-Dtype", "X-Slice-Index", "X-Slice-Axis", "X-Total-Slices"],
+    expose_headers=["X-Volume-Shape", "X-Volume-Dtype", "X-Slice-Index", "X-Slice-Axis", "X-Total-Slices",
+                    "X-Slice-Orientation"],
 )
 
 # Mount static files (for patient selector UI)
@@ -84,6 +101,7 @@ class StudyResponse(BaseModel):
     dicom_dir: str
     series_count: int
     has_segmentation: bool
+    has_prediction: bool = False
     cached: bool
     orthanc_url: str
 
@@ -111,18 +129,59 @@ def get_all_patient_ids() -> list[str]:
     return sorted(patient_ids)
 
 
+def validate_case_id(patient_id: str) -> str:
+    """
+    Reject identifiers that are not plain case names.
+
+    Request values end up in filesystem paths (data folder, DICOM cache), so anything
+    containing a path separator or starting with a dot is refused.
+
+    Raises:
+        HTTPException: 400 if the identifier is not a plain case name.
+    """
+    if not CASE_ID_PATTERN.fullmatch(patient_id):
+        raise HTTPException(status_code=400, detail="Invalid case identifier")
+    return patient_id
+
+
+def find_case_dir(patient_id: str) -> Optional[str]:
+    """Return the data folder of a case, or None if it is not under any data directory."""
+    for data_dir in CONFIG["data_dirs"]:
+        path = os.path.join(data_dir, patient_id)
+        if os.path.isdir(path):
+            return path
+    return None
+
+
+def find_prediction(patient_id: str) -> Optional[str]:
+    """Return the path of a local model prediction for the case, if one exists."""
+    path = os.path.join(CONFIG["prediction_dir"], f"{patient_id}_seg.nii.gz")
+    return path if os.path.isfile(path) else None
+
+
 def is_patient_cached(patient_id: str) -> bool:
     """
-    Check if DICOM conversion already exists in cache.
+    Check if an up-to-date DICOM conversion exists in cache.
+
+    A cached conversion is reused only if it was written by the current converter
+    version and it reflects the prediction currently on disk: the prediction SEG must
+    exist exactly when a prediction file exists, and must not be older than it.
 
     Args:
         patient_id: Patient identifier
 
     Returns:
-        True if cached DICOMs exist, False otherwise
+        True if the cached DICOMs can be served as they are, False otherwise
     """
     cache_path = os.path.join(CONFIG["cache_dir"], patient_id)
-    if not os.path.exists(cache_path):
+    if not os.path.isdir(cache_path) or not is_conversion_current(cache_path):
+        return False
+
+    prediction = find_prediction(patient_id)
+    cached_prediction = seg_output_path(cache_path, "prediction")
+    if (prediction is None) != (not os.path.exists(cached_prediction)):
+        return False
+    if prediction and os.path.getmtime(prediction) > os.path.getmtime(cached_prediction):
         return False
 
     # Check if directory has DICOM files
@@ -151,19 +210,23 @@ def get_cached_study_info(patient_id: str) -> Optional[dict]:
     # Read first DICOM file to get Study UID
     dcm_files = [f for f in os.listdir(cache_path) if f.endswith('.dcm')]
     if dcm_files:
-        first_dcm = pydicom.dcmread(os.path.join(cache_path, dcm_files[0]))
+        first_dcm = pydicom.dcmread(
+            os.path.join(cache_path, dcm_files[0]), stop_before_pixels=True
+        )
         study_uid = first_dcm.StudyInstanceUID
 
-        # Count series
-        has_seg = os.path.exists(os.path.join(cache_path, "segmentation.dcm"))
-        series_count = 4 + (1 if has_seg else 0)
+        # Count series: 4 MR + one SEG per converted mask
+        has_seg = os.path.exists(seg_output_path(cache_path, "ground_truth"))
+        has_prediction = os.path.exists(seg_output_path(cache_path, "prediction"))
+        series_count = 4 + int(has_seg) + int(has_prediction)
 
         return {
             "patient_id": patient_id,
             "study_uid": study_uid,
             "dicom_dir": cache_path,
             "series_count": series_count,
-            "has_segmentation": has_seg
+            "has_segmentation": has_seg,
+            "has_prediction": has_prediction,
         }
 
     return None
@@ -193,19 +256,31 @@ async def health_check():
     }
 
 
-@app.get("/api/patients")
-async def list_patients():
+@app.get("/api/pacs/cases")
+async def list_cases():
     """
-    Get list of all available patient IDs.
+    List every case found under the data directories, for the patient picker.
 
     Returns:
-        List of patient identifiers
+        The case identifiers and, per case, whether a ground-truth mask and a local
+        model prediction are available.
     """
     patient_ids = get_all_patient_ids()
 
+    cases = []
+    for patient_id in patient_ids:
+        case_dir = find_case_dir(patient_id)
+        cases.append({
+            "id": patient_id,
+            "has_ground_truth": os.path.exists(
+                os.path.join(case_dir, f"{patient_id}-seg.nii.gz")
+            ),
+            "has_prediction": find_prediction(patient_id) is not None,
+        })
+
     return {
-        "count": len(patient_ids),
-        "patients": patient_ids
+        "count": len(cases),
+        "cases": cases
     }
 
 
@@ -223,7 +298,9 @@ async def request_study(request: StudyRequest):
     Returns:
         StudyResponse with study details
     """
-    patient_id = request.patient_id
+    patient_id = validate_case_id(request.patient_id)
+    if find_case_dir(patient_id) is None:
+        raise HTTPException(status_code=404, detail=f"Case {patient_id} not found under data/")
 
     # Check if already cached
     if is_patient_cached(patient_id):
@@ -249,8 +326,14 @@ async def request_study(request: StudyRequest):
         result = convert_patient_to_dicom(
             patient_id=patient_id,
             data_dirs=CONFIG["data_dirs"],
-            output_cache_dir=CONFIG["cache_dir"]
+            output_cache_dir=CONFIG["cache_dir"],
+            prediction_path=find_prediction(patient_id),
         )
+
+        # Orthanc keeps the first copy of an instance it already has, so a study left
+        # from an earlier conversion is removed before the new one is uploaded.
+        if orthanc.study_exists(result["study_uid"]):
+            orthanc.delete_study(result["study_uid"])
 
         # Upload to Orthanc
         print(f"Uploading to Orthanc...")
@@ -277,7 +360,7 @@ async def request_study(request: StudyRequest):
         raise HTTPException(status_code=500, detail=f"Conversion failed: {str(e)}")
 
 
-@app.get("/api/studies/{patient_id}")
+@app.get("/api/pacs/studies/{patient_id}")
 async def get_patient_studies(patient_id: str):
     """
     Get study metadata for a patient from Orthanc.
@@ -343,11 +426,15 @@ async def clear_patient_cache(patient_id: str):
     Returns:
         Status message
     """
-    import shutil
+    validate_case_id(patient_id)
+    cache_root = os.path.realpath(CONFIG["cache_dir"])
+    cache_path = os.path.realpath(os.path.join(cache_root, patient_id))
 
-    cache_path = os.path.join(CONFIG["cache_dir"], patient_id)
+    # Only a direct child of the cache directory may be removed.
+    if os.path.dirname(cache_path) != cache_root:
+        raise HTTPException(status_code=400, detail="Invalid case identifier")
 
-    if not os.path.exists(cache_path):
+    if not os.path.isdir(cache_path):
         raise HTTPException(
             status_code=404,
             detail=f"No cache found for patient {patient_id}"
@@ -380,6 +467,7 @@ async def startup_event():
         print(f"  {exists} {data_dir}")
 
     print(f"\nCache directory: {CONFIG['cache_dir']}")
+    print(f"Prediction directory: {CONFIG['prediction_dir']}")
     print(f"Orthanc URL: {CONFIG['orthanc_url']}")
 
     # Initialize database for custom viewer
@@ -417,4 +505,4 @@ async def startup_event():
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(app, host="127.0.0.1", port=8000)

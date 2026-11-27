@@ -202,7 +202,8 @@
 <body>
     <div class="container">
         <h1>🧠 BraTS DICOM Viewer</h1>
-        <p class="subtitle">Brain Tumor Segmentation Visualization</p>
+        <p class="subtitle">Brain Tumor Segmentation Visualization<br>
+            Research prototype. Not validated for clinical use.</p>
 
         <div class="info-box">
             <strong>How it works:</strong>
@@ -267,7 +268,7 @@
         // Search functionality
         document.getElementById('patientSearch').addEventListener('input', (e) => {
             const searchTerm = e.target.value.toLowerCase();
-            filteredPatients = allPatients.filter(p => p.toLowerCase().includes(searchTerm));
+            filteredPatients = allPatients.filter(p => p.id.toLowerCase().includes(searchTerm));
             populatePatientList(filteredPatients);
         });
 
@@ -279,10 +280,13 @@
 
         async function loadPatients() {
             try {
-                const response = await fetch('/api/patients');
+                const response = await fetch('/api/pacs/cases');
                 const data = await response.json();
 
-                allPatients = data.patients;
+                // Cases that have a local model prediction are listed first.
+                allPatients = data.cases.sort(
+                    (a, b) => (b.has_prediction - a.has_prediction) || a.id.localeCompare(b.id)
+                );
                 filteredPatients = allPatients;
 
                 populatePatientList(filteredPatients);
@@ -309,8 +313,13 @@
             } else {
                 patients.forEach(patient => {
                     const option = document.createElement('option');
-                    option.value = patient;
-                    option.textContent = patient;
+                    option.value = patient.id;
+                    const masks = [];
+                    if (patient.has_ground_truth) masks.push('ground truth');
+                    if (patient.has_prediction) masks.push('model prediction');
+                    option.textContent = masks.length
+                        ? `${patient.id}  [${masks.join(' + ')}]`
+                        : `${patient.id}  [no mask]`;
                     select.appendChild(option);
                 });
 
@@ -364,22 +373,27 @@
                 const data = await response.json();
 
                 const cacheMsg = data.cached ? ' (from cache)' : ' (newly converted)';
-                showStatus(`✓ Study ready${cacheMsg}. Opening OHIF viewer...`, 'success');
-
                 // Refresh cache stats
                 loadCacheStats();
-                    setTimeout(() => {
-                        // const dicomwebRoot = encodeURIComponent('http://localhost:8080/dicom-web');
-                        // const studyUID = encodeURIComponent(data.study_uid);
 
-                        const ohifUrl = `http://localhost:8042/ohif/viewer?StudyInstanceUIDs=${data.study_uid}`;
-                        const linkHtml = `<br><a href="${ohifUrl}" target="_blank" style="display:block; margin-top:10px; padding:10px; background:#4CAF50; color:white; text-align:center; text-decoration:none; border-radius:4px;">🚀 <b>CLICK TO OPEN VIEWER</b></a>`;
-                        showStatus(`✓ Study Ready! ${linkHtml}`, 'success');
+                const ohifUrl = `http://localhost:8042/ohif/viewer?StudyInstanceUIDs=${data.study_uid}`;
+                const masks = [];
+                if (data.has_segmentation) masks.push('ground truth');
+                if (data.has_prediction) masks.push('model prediction');
+                const maskMsg = masks.length ? masks.join(' and ') : 'no segmentation';
+                showStatus(`Study ready${cacheMsg}: 4 MR series, ${maskMsg}. `, 'success');
 
-                        window.open(ohifUrl, '_blank');
-                        loadButton.innerHTML = originalText;
-                        loadButton.disabled = false;
-                    }, 1000);
+                // The link stays on the page in case the browser blocks the new tab.
+                const link = document.createElement('a');
+                link.href = ohifUrl;
+                link.target = '_blank';
+                link.rel = 'noopener';
+                link.textContent = 'Open in OHIF';
+                document.getElementById('status').appendChild(link);
+
+                window.open(ohifUrl, '_blank');
+                loadButton.innerHTML = originalText;
+                loadButton.disabled = false;
 
             } catch (error) {
                 showStatus('Error: ' + error.message, 'error');
@@ -402,6 +416,7 @@
             const statusDiv = document.getElementById('status');
             statusDiv.textContent = message;
             statusDiv.className = 'status ' + type;
+            statusDiv.style.display = '';
         }
 
         function hideStatus() {

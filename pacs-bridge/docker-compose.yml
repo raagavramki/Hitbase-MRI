@@ -8,21 +8,9 @@ services:
       - ./orthanc.json:/etc/orthanc/orthanc.json:ro
       - ./orthanc-db:/var/lib/orthanc/db
     ports:
-      - "8042:8042"   # Orthanc REST / DICOMweb
-      - "4242:4242"   # DICOM C-STORE
-    networks:
-      - pacs-net
-
-  orthanc-nginx:
-    image: nginx:alpine
-    container_name: orthanc-nginx
-    restart: unless-stopped
-    depends_on:
-      - orthanc
-    ports:
-      - "8080:80"     # CORS-safe DICOMweb endpoint visible to browser
-    volumes:
-      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      # Bound to localhost only: Orthanc runs without authentication.
+      - "127.0.0.1:8042:8042"   # Orthanc REST / DICOMweb / OHIF
+      - "127.0.0.1:4242:4242"   # DICOM C-STORE
     networks:
       - pacs-net
 

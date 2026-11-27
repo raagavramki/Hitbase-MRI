@@ -13,7 +13,6 @@ check() {  # name, url
 docker info >/dev/null 2>&1 && echo "  Docker                       up" || echo "  Docker                       DOWN"
 check "Orthanc"                     http://localhost:8042/system
 check "OHIF v3 (built into Orthanc)" http://localhost:8042/ohif/
-check "DICOMweb CORS proxy"         http://localhost:8080/dicom-web/studies
 check "API"                         http://localhost:8000/health
 check "Custom viewer"               http://localhost:5173
 
