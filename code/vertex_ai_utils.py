@@ -239,7 +239,7 @@ def initialize_vertex_experiment(
 
         # Get or create experiment
         experiment = aiplatform.Experiment(experiment_name)
-        logging.info(f"✓ Vertex AI Experiment: {experiment_name}")
+        logging.info(f"Vertex AI Experiment: {experiment_name}")
         return experiment
 
     except Exception as e:
@@ -284,12 +284,12 @@ if __name__ == "__main__":
 
     # Check environment
     if is_vertex_ai_environment():
-        print("✓ Running in Vertex AI")
+        print("Running in Vertex AI")
         metadata = get_vertex_ai_metadata()
         print(f"  Job ID: {metadata['job_id']}")
         print(f"  Trial ID: {metadata.get('trial_id', 'N/A')}")
     else:
-        print("✗ Not running in Vertex AI (local environment)")
+        print("Not running in Vertex AI (local environment)")
 
     # Test callback
     callback = VertexAICallback(primary_metric="val_dice")
@@ -304,4 +304,4 @@ if __name__ == "__main__":
         }
         callback.on_epoch_end(epoch, metrics)
 
-    print("\n✓ Test complete")
+    print("\nTest complete")

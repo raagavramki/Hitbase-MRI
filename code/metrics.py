@@ -174,13 +174,13 @@ if __name__ == "__main__":
 
     # Test metrics calculator
     metrics_calc = MetricsCalculator()
-    print("✓ Created metrics calculator")
+    print("Created metrics calculator")
 
     # Test with dummy data
     pred = torch.randn(2, 5, 32, 32, 32)  # Batch of 2, 5 classes
     target = torch.randint(0, 5, (2, 1, 32, 32, 32))  # Integer labels
 
     metrics = metrics_calc(pred, target, compute_hausdorff=False)
-    print(f"✓ Computed metrics: {metrics}")
+    print(f"Computed metrics: {metrics}")
 
-    print("\n✓ All metrics tests passed!")
+    print("\nAll metrics tests passed!")

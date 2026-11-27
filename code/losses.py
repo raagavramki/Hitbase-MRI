@@ -154,13 +154,13 @@ if __name__ == "__main__":
 
     # Test loss function creation
     loss_fn = create_loss_function("dice_ce")
-    print(f"✓ Created loss function: {loss_fn.__class__.__name__}")
+    print(f"Created loss function: {loss_fn.__class__.__name__}")
 
     # Test with dummy data
     pred = torch.randn(2, 5, 32, 32, 32)  # Batch of 2, 5 classes
     target = torch.randint(0, 5, (2, 1, 32, 32, 32))  # Integer labels
 
     loss = loss_fn(pred, target)
-    print(f"✓ Computed loss: {loss.item():.4f}")
+    print(f"Computed loss: {loss.item():.4f}")
 
-    print("\n✓ All loss function tests passed!")
+    print("\nAll loss function tests passed!")

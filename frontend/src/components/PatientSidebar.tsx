@@ -229,7 +229,7 @@ export default function PatientSidebar({ onUploadClick }: PatientSidebarProps) {
                       {/* Segmentation Info */}
                       {hasSegmentation && (
                         <div className="mono mt-3 rounded bg-clinical-accent/10 px-3 py-2 text-xs text-clinical-accent">
-                          <div className="font-semibold">✓ Segmentation Available</div>
+                          <div className="font-semibold">Segmentation available</div>
                           <div className="text-clinical-text-dim mt-0.5">
                             Auto-loaded with MR series
                           </div>

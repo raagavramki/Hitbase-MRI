@@ -36,7 +36,7 @@ fi
 # Set project
 gcloud config set project "$PROJECT_ID"
 
-echo -e "\n${GREEN}✓ Project set to: $PROJECT_ID${NC}\n"
+echo -e "\n${GREEN}Project set to: $PROJECT_ID${NC}\n"
 
 # Menu
 echo "What would you like to do?"
@@ -58,7 +58,7 @@ case $choice in
         echo -e "\n${YELLOW}Pushing to Google Container Registry...${NC}"
         docker push "gcr.io/$PROJECT_ID/brats-training:latest"
 
-        echo -e "\n${GREEN}✓ Docker image pushed successfully!${NC}"
+        echo -e "\n${GREEN}Docker image pushed successfully!${NC}"
         echo -e "Image: gcr.io/$PROJECT_ID/brats-training:latest"
         ;;
 
@@ -92,7 +92,7 @@ case $choice in
             --scopes=https://www.googleapis.com/auth/cloud-platform \
             $PREEMPT_FLAG
 
-        echo -e "\n${GREEN}✓ VM created successfully!${NC}"
+        echo -e "\n${GREEN}VM created successfully!${NC}"
         echo -e "\nTo SSH into the VM:"
         echo -e "  gcloud compute ssh $VM_NAME --zone=$ZONE"
         echo -e "\nThen run training:"
@@ -110,7 +110,7 @@ case $choice in
             --display-name="$JOB_NAME" \
             --worker-pool-spec="machine-type=n1-standard-8,accelerator-type=NVIDIA_TESLA_V100,accelerator-count=1,container-image-uri=gcr.io/$PROJECT_ID/brats-training:latest"
 
-        echo -e "\n${GREEN}✓ Training job submitted!${NC}"
+        echo -e "\n${GREEN}Training job submitted!${NC}"
         echo -e "\nMonitor job in console:"
         echo -e "  https://console.cloud.google.com/vertex-ai/training/custom-jobs"
         echo -e "\nOr stream logs:"
@@ -132,7 +132,7 @@ case $choice in
 
         rm vertex_ai_config_temp.yaml
 
-        echo -e "\n${GREEN}✓ Hyperparameter tuning job submitted!${NC}"
+        echo -e "\n${GREEN}Hyperparameter tuning job submitted!${NC}"
         echo -e "\nMonitor trials in console:"
         echo -e "  https://console.cloud.google.com/vertex-ai/training/hyperparameter-tuning-jobs"
         ;;
@@ -157,7 +157,7 @@ case $choice in
         echo -e "\n${YELLOW}Uploading to gs://$BUCKET_NAME/training/${NC}"
         gsutil -m cp -r "$DATA_DIR"/* "gs://$BUCKET_NAME/training/"
 
-        echo -e "\n${GREEN}✓ Data uploaded successfully!${NC}"
+        echo -e "\n${GREEN}Data uploaded successfully!${NC}"
         echo -e "\nVerify upload:"
         echo -e "  gsutil ls gs://$BUCKET_NAME/training/"
         ;;

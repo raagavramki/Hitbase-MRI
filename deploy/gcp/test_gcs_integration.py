@@ -21,23 +21,23 @@ def test_imports():
 
     try:
         from gcs_handle import GCSDataHandler, detect_gcp_environment, get_optimal_cache_dir
-        print("✓ gcs_handle imported")
+        print("gcs_handle imported")
     except ImportError as e:
-        print(f"✗ Failed to import gcs_handle: {e}")
+        print(f"Failed to import gcs_handle: {e}")
         return False
 
     try:
         from vertex_ai_utils import is_vertex_ai_environment, VertexAICallback
-        print("✓ vertex_ai_utils imported")
+        print("vertex_ai_utils imported")
     except ImportError as e:
-        print(f"✗ Failed to import vertex_ai_utils: {e}")
+        print(f"Failed to import vertex_ai_utils: {e}")
         return False
 
     try:
         from google.cloud import storage
-        print("✓ google-cloud-storage available")
+        print("google-cloud-storage available")
     except ImportError:
-        print("⚠ google-cloud-storage not installed (pip install google-cloud-storage)")
+        print("Warning: google-cloud-storage not installed (pip install google-cloud-storage)")
 
     return True
 
@@ -94,7 +94,7 @@ def test_gcs_connection():
     try:
         from google.cloud import storage
     except ImportError:
-        print("⚠ google-cloud-storage not installed - skipping connection test")
+        print("Warning: google-cloud-storage not installed - skipping connection test")
         return True
 
     try:
@@ -104,27 +104,27 @@ def test_gcs_connection():
         handler = GCSDataHandler(bucket_name="brats-data")
 
         if handler.client is None:
-            print("⚠ GCS client not initialized (no credentials)")
+            print("Warning: GCS client not initialized (no credentials)")
             print("  To fix:")
             print("    gcloud auth application-default login")
             return True
 
-        print("✓ GCS client initialized")
+        print("GCS client initialized")
 
         # Try to list patients (will fail if bucket doesn't exist)
         try:
             patients = handler.list_patients("training")
-            print(f"✓ Successfully listed {len(patients)} training subjects")
+            print(f"Successfully listed {len(patients)} training subjects")
             if patients:
                 print(f"  First subject: {patients[0]}")
         except Exception as e:
-            print(f"⚠ Could not list patients: {e}")
+            print(f"Warning: Could not list patients: {e}")
             print("  (This is expected if the bucket doesn't exist yet)")
 
         return True
 
     except Exception as e:
-        print(f"⚠ GCS connection failed: {e}")
+        print(f"Warning: GCS connection failed: {e}")
         print("\nTo fix authentication:")
         print("  gcloud auth application-default login")
         return True
@@ -139,7 +139,7 @@ def test_vertex_ai_callback():
     from vertex_ai_utils import VertexAICallback
 
     callback = VertexAICallback(primary_metric="val_dice")
-    print("✓ VertexAICallback created")
+    print("VertexAICallback created")
 
     # Test callback
     metrics = {
@@ -148,7 +148,7 @@ def test_vertex_ai_callback():
     }
 
     callback.on_epoch_end(0, metrics)
-    print("✓ Callback executed (metrics reported if in Vertex AI)")
+    print("Callback executed (metrics reported if in Vertex AI)")
 
     return True
 
@@ -169,7 +169,7 @@ def test_training_config():
     assert hasattr(config, 'gcs_train_prefix'), "Missing gcs_train_prefix field"
     assert hasattr(config, 'use_vertex_ai'), "Missing use_vertex_ai field"
 
-    print("✓ All GCS configuration fields present")
+    print("All GCS configuration fields present")
     print(f"  use_gcs: {config.use_gcs}")
     print(f"  gcs_bucket: {config.gcs_bucket}")
     print(f"  use_vertex_ai: {config.use_vertex_ai}")
@@ -198,7 +198,7 @@ def main():
             result = test_func()
             results.append((name, result))
         except Exception as e:
-            print(f"\n✗ Test failed with exception: {e}")
+            print(f"\nTest failed with exception: {e}")
             import traceback
             traceback.print_exc()
             results.append((name, False))
@@ -209,18 +209,18 @@ def main():
     print("="*60)
 
     for name, result in results:
-        status = "✓ PASS" if result else "✗ FAIL"
+        status = "PASS" if result else "FAIL"
         print(f"{status}: {name}")
 
     all_passed = all(result for _, result in results)
 
     print("\n" + "="*60)
     if all_passed:
-        print("✓ All tests passed!")
+        print("All tests passed!")
         print("\nYou're ready to use GCS integration:")
         print("  python code/train.py --gcp --epochs=1")
     else:
-        print("⚠ Some tests failed")
+        print("Warning: Some tests failed")
         print("\nCheck the output above for details")
     print("="*60 + "\n")
 

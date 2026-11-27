@@ -96,7 +96,7 @@ class OrthancClient:
         if errors > 3:
             print(f"  ... and {errors - 3} more errors (check logs)")
 
-        print(f"✓ Upload complete: {uploaded} successful, {errors} errors")
+        print(f"Upload complete: {uploaded} successful, {errors} errors")
 
         return {
             "uploaded": uploaded,

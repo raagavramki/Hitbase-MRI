@@ -105,7 +105,7 @@ class BraTSInference:
             feature_size=feature_size,
         )
         
-        print("✓ Model loaded successfully")
+        print("Model loaded successfully")
     
     def preprocess_subject(
         self,
@@ -357,9 +357,9 @@ class BraTSInference:
         if csv_file is not None:
             csv_file.close()
 
-        print(f"\n✓ Inference completed. Masks saved to: {masks_dir}")
+        print(f"\nInference completed. Masks saved to: {masks_dir}")
         if compute_metrics and metrics_csv_path is not None:
-            print(f"✓ Metrics CSV saved to: {metrics_csv_path}")
+            print(f"Metrics CSV saved to: {metrics_csv_path}")
 
     def save_prediction(
         self,
@@ -572,7 +572,7 @@ def run_inference_from_checkpoint(
                 gcs_prefix=gcs_output_prefix,
                 pattern="*.nii.gz",
             )
-            print(f"✓ Uploaded masks to gs://{gcs_bucket}/{gcs_output_prefix}")
+            print(f"Uploaded masks to gs://{gcs_bucket}/{gcs_output_prefix}")
 
         metrics_path = Path(output_dir) / "metrics.csv"
         if metrics_path.exists():
@@ -580,7 +580,7 @@ def run_inference_from_checkpoint(
                 metrics_path,
                 f"{gcs_output_prefix}metrics.csv"
             )
-            print(f"✓ Uploaded metrics to gs://{gcs_bucket}/{gcs_output_prefix}metrics.csv")
+            print(f"Uploaded metrics to gs://{gcs_bucket}/{gcs_output_prefix}metrics.csv")
 
 # Example usage
 if __name__ == "__main__":

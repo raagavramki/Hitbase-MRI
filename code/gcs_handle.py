@@ -15,17 +15,17 @@ gs://brats-data/
       BraTS-GLI-00001-000-t1c.nii.gz
       BraTS-GLI-00001-000-t2w.nii.gz
       BraTS-GLI-00001-000-t2f.nii.gz
-      BraTS-GLI-00001-000-seg.nii.gz  ✓ Has segmentation
+      BraTS-GLI-00001-000-seg.nii.gz  Has segmentation
   validation/
     BraTS-GLI-00002-000/
       BraTS-GLI-00002-000-t1n.nii.gz
       BraTS-GLI-00002-000-t1c.nii.gz
       BraTS-GLI-00002-000-t2w.nii.gz
-      BraTS-GLI-00002-000-t2f.nii.gz  ✗ No segmentation here
+      BraTS-GLI-00002-000-t2f.nii.gz  (no segmentation here)
   inference_masks/
-    BraTS-GLI-00002-000-seg.nii.gz  ✓ Validation segmentations
+    BraTS-GLI-00002-000-seg.nii.gz  Validation segmentations
   model_weights/
-    best_model.pth  ✓ Uploaded checkpoints
+    best_model.pth  Uploaded checkpoints
     last_model.pth
 """
 
@@ -192,9 +192,9 @@ class GCSDataHandler:
             try:
                 self.client = storage.Client()
                 self.bucket = self.client.bucket(bucket_name)
-                logging.info(f"✓ Connected to GCS bucket: {bucket_name}")
+                logging.info(f"Connected to GCS bucket: {bucket_name}")
             except Exception as e:
-                logging.error(f"✗ Failed to connect to GCS: {e}")
+                logging.error(f"Failed to connect to GCS: {e}")
                 self.client = None
                 self.bucket = None
         else:
@@ -288,7 +288,7 @@ class GCSDataHandler:
         patient_cache_dir = self.cache_dir / dataset / patient_id
         
         if not force_refresh and self.is_patient_cached(patient_id, dataset):
-            logging.info(f"✓ Patient {patient_id} found in cache")
+            logging.info(f"Patient {patient_id} found in cache")
             # Check if segmentation exists
             seg_path = patient_cache_dir / f"{patient_id}-seg.nii.gz"
             has_seg = seg_path.exists()
@@ -317,7 +317,7 @@ class GCSDataHandler:
                 local_path = patient_cache_dir / filename
                 blob.download_to_filename(str(local_path))
                 downloaded_files.append(filename)
-                logging.debug(f"  ↓ {filename}")
+                logging.debug(f"  Downloaded {filename}")
         
         if not downloaded_files:
             raise FileNotFoundError(
@@ -329,7 +329,7 @@ class GCSDataHandler:
         has_seg = seg_filename in downloaded_files
         
         logging.info(
-            f"✓ Downloaded {len(downloaded_files)} files for {patient_id} "
+            f"Downloaded {len(downloaded_files)} files for {patient_id} "
             f"(segmentation: {has_seg})"
         )
         
@@ -379,7 +379,7 @@ class GCSDataHandler:
 
             # 1) Already cached locally?
             if local_seg_path.exists():
-                logging.debug(f"✓ Validation segmentation found in cache: {seg_filename_dash}")
+                logging.debug(f"Validation segmentation found in cache: {seg_filename_dash}")
                 return local_seg_path
 
             # 2) Try to download from GCS
@@ -453,21 +453,21 @@ class GCSDataHandler:
             patient_cache_dir = self.cache_dir / dataset / patient_id
             if patient_cache_dir.exists():
                 shutil.rmtree(patient_cache_dir)
-                logging.info(f"✓ Cleared cache for {patient_id} ({dataset})")
+                logging.info(f"Cleared cache for {patient_id} ({dataset})")
         
         elif dataset:
             # Clear entire dataset
             dataset_cache_dir = self.cache_dir / dataset
             if dataset_cache_dir.exists():
                 shutil.rmtree(dataset_cache_dir)
-                logging.info(f"✓ Cleared cache for {dataset} dataset")
+                logging.info(f"Cleared cache for {dataset} dataset")
         
         else:
             # Clear entire cache
             if self.cache_dir.exists():
                 shutil.rmtree(self.cache_dir)
                 self.cache_dir.mkdir(parents=True, exist_ok=True)
-                logging.info("✓ Cleared entire GCS cache")
+                logging.info("Cleared entire GCS cache")
     
     def get_cache_stats(self) -> dict[str, Any]:
         """Get statistics about cached data"""
@@ -558,7 +558,7 @@ class GCSDataHandler:
         blob.upload_from_filename(str(local_path))
 
         gcs_uri = f"gs://{self.bucket_name}/{gcs_path}"
-        logging.info(f"✓ Upload complete: {gcs_uri}")
+        logging.info(f"Upload complete: {gcs_uri}")
         return gcs_uri
 
     def upload_directory(
@@ -609,7 +609,7 @@ class GCSDataHandler:
                 except Exception as e:
                     logging.error(f"Failed to upload {file_path.name}: {e}")
 
-        logging.info(f"✓ Uploaded {len(uploaded_uris)}/{len(files)} files")
+        logging.info(f"Uploaded {len(uploaded_uris)}/{len(files)} files")
         return uploaded_uris
 
     def download_checkpoint(
@@ -651,7 +651,7 @@ class GCSDataHandler:
         local_path = local_dir / checkpoint_name
         logging.info(f"Downloading checkpoint from GCS: {gcs_path}")
         blob.download_to_filename(str(local_path))
-        logging.info(f"✓ Downloaded to: {local_path}")
+        logging.info(f"Downloaded to: {local_path}")
 
         return local_path
 
@@ -720,7 +720,7 @@ class GCSDataHandler:
                     patient_id = futures[future]
                     logging.error(f"Failed to download {patient_id}: {e}")
 
-        logging.info(f"✓ Downloaded {len(results)}/{len(patient_ids)} subjects")
+        logging.info(f"Downloaded {len(results)}/{len(patient_ids)} subjects")
         return results
 
 

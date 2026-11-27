@@ -257,19 +257,27 @@ async def health_check():
 
 
 @app.get("/api/pacs/cases")
-async def list_cases():
+async def list_cases(split: Optional[str] = None):
     """
-    List every case found under the data directories, for the patient picker.
+    List the cases found under the data directories, for the patient picker.
+
+    Args:
+        split: "training" for the labelled training folders, "validation" for the
+            official validation folder (no labels), or omitted for every case.
 
     Returns:
         The case identifiers and, per case, whether a ground-truth mask and a local
         model prediction are available.
     """
-    patient_ids = get_all_patient_ids()
+    if split not in (None, "training", "validation"):
+        raise HTTPException(status_code=400, detail="split must be training or validation")
 
     cases = []
-    for patient_id in patient_ids:
+    for patient_id in get_all_patient_ids():
         case_dir = find_case_dir(patient_id)
+        in_validation = os.path.basename(os.path.dirname(case_dir)) == "validation_data"
+        if split is not None and in_validation != (split == "validation"):
+            continue
         cases.append({
             "id": patient_id,
             "has_ground_truth": os.path.exists(
@@ -463,7 +471,7 @@ async def startup_event():
     print("=" * 60)
     print(f"Data directories:")
     for data_dir in CONFIG["data_dirs"]:
-        exists = "✓" if os.path.exists(data_dir) else "✗"
+        exists = "found  " if os.path.exists(data_dir) else "missing"
         print(f"  {exists} {data_dir}")
 
     print(f"\nCache directory: {CONFIG['cache_dir']}")
@@ -475,20 +483,20 @@ async def startup_event():
 
     try:
         await init_db()
-        print(f"✓ Database initialized at: {get_database_path()}")
+        print(f"Database initialized at: {get_database_path()}")
     except Exception as e:
-        print(f"✗ Warning: Database initialization failed: {e}")
+        print(f"Warning: Database initialization failed: {e}")
 
     # Check Orthanc connection
     if orthanc.health_check():
-        print("✓ Orthanc connection successful")
+        print("Orthanc connection successful")
     else:
-        print("✗ Warning: Cannot connect to Orthanc")
+        print("Warning: Cannot connect to Orthanc")
         print("  Make sure Orthanc is running: cd pacs-bridge && docker-compose up")
 
     # Count available patients
     patients = get_all_patient_ids()
-    print(f"\n✓ Found {len(patients)} patients")
+    print(f"\nFound {len(patients)} patients")
 
     print("=" * 60)
     print("API ready at: http://localhost:8000")

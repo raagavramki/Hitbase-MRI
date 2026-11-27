@@ -22,7 +22,7 @@ def wipe_orthanc():
             requests.delete(f"{ORTHANC_URL}/patients/{patient_id}")
             print(f"  Deleted patient UUID: {patient_id}")
             
-        print("✓ Orthanc has been completely wiped.")
+        print("Orthanc has been completely wiped.")
         
     except Exception as e:
         print(f"Error: {e}")

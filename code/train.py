@@ -87,7 +87,7 @@ def detect_hardware() -> dict[str, any]:
         hardware["gpu_memory_gb"] = (
             torch.cuda.get_device_properties(0).total_memory / 1e9
         )
-        print(f"\n✓ GPU Detected: {hardware['gpu_name']}")
+        print(f"\nGPU Detected: {hardware['gpu_name']}")
         print(f"  GPU Memory: {hardware['gpu_memory_gb']:.1f} GB")
     else:
         print("\n! No GPU detected - will use CPU (very slow)")
@@ -151,7 +151,7 @@ def apply_hardware_profile(config: 'TrainingConfig', profile: str) -> None:
         config.cache_rate = 0.0  # Disabled: CacheDataset causes "Too many open files" with multi-workers
         config.feature_size = 48
         config.use_checkpoint = False
-        print("\n📊 H100 Configuration: Maximum performance")
+        print("\nH100 Configuration: Maximum performance")
 
     elif profile == "a100":
         config.batch_size = 2
@@ -159,7 +159,7 @@ def apply_hardware_profile(config: 'TrainingConfig', profile: str) -> None:
         config.num_workers = 6
         config.cache_rate = 0.0  # Disabled: CacheDataset causes "Too many open files" with multi-workers
         config.feature_size = 48
-        print("\n📊 A100 Configuration: High performance")
+        print("\nA100 Configuration: High performance")
 
     elif profile == "consumer_high":
         config.batch_size = 1
@@ -167,7 +167,7 @@ def apply_hardware_profile(config: 'TrainingConfig', profile: str) -> None:
         config.num_workers = 4
         config.cache_rate = 0.0  # Disabled: CacheDataset causes "Too many open files" with multi-workers
         config.feature_size = 48
-        print("\n📊 Consumer High-End GPU Configuration")
+        print("\nConsumer High-End GPU Configuration")
 
     elif profile == "consumer_mid":
         config.batch_size = 1
@@ -176,7 +176,7 @@ def apply_hardware_profile(config: 'TrainingConfig', profile: str) -> None:
         config.cache_rate = 0.0
         config.feature_size = 48
         config.use_checkpoint = False
-        print("\n📊 Consumer Mid-Range GPU Configuration")
+        print("\nConsumer Mid-Range GPU Configuration")
 
     elif profile == "consumer_low":
         config.batch_size = 1
@@ -186,7 +186,7 @@ def apply_hardware_profile(config: 'TrainingConfig', profile: str) -> None:
         config.feature_size = 24
         config.use_checkpoint = True
         config.roi_size = (96, 96, 96)
-        print("\n📊 Consumer Entry-Level GPU Configuration")
+        print("\nConsumer Entry-Level GPU Configuration")
 
     else:  # CPU
         config.batch_size = 1
@@ -195,7 +195,7 @@ def apply_hardware_profile(config: 'TrainingConfig', profile: str) -> None:
         config.cache_rate = 0.0
         config.feature_size = 24
         config.num_epochs = 1
-        print("\n⚠️  CPU-Only Configuration (very slow!)")
+        print("\nWarning: CPU-Only Configuration (very slow!)")
 
 # ========================================================================
 # End of Hardware Detection
@@ -358,7 +358,7 @@ def setup_wandb(config: TrainingConfig, model_type: str = "base"):
         tags=[model_type, config.model_name],
     )
     
-    print(f"✓ WandB initialized: {run.url}")
+    print(f"WandB initialized: {run.url}")
     
     return run
 
@@ -500,7 +500,7 @@ def main(args):
     if args.profile == "auto":
         hardware = detect_hardware()
         profile = classify_hardware_profile(hardware)
-        print(f"\n✓ Auto-detected profile: {profile}")
+        print(f"\nAuto-detected profile: {profile}")
     else:
         profile = args.profile
         print(f"\n→ Using forced profile: {profile}")
@@ -555,7 +555,7 @@ def main(args):
         torch.backends.cuda.matmul.allow_tf32 = True
         torch.backends.cudnn.allow_tf32 = True
         torch.backends.cudnn.benchmark = True
-        print("✓ CUDA optimizations enabled: TF32 + cuDNN benchmark")
+        print("CUDA optimizations enabled: TF32 + cuDNN benchmark")
 
         if torch.cuda.is_bf16_supported():
             amp_dtype = torch.bfloat16
@@ -601,7 +601,7 @@ def main(args):
 
             # Override data_roots to use cache
             config.data_roots = [str(Path(config.gcs_cache_dir) / "training")]
-            print(f"✓ Using cached data at: {config.data_roots[0]}")
+            print(f"Using cached data at: {config.data_roots[0]}")
 
     # ==================== Data Preparation ====================
     print("\n" + "="*60)
@@ -674,7 +674,7 @@ def main(args):
             mode='max',
             verbose=True,
         )
-        print(f"\n✓ Early stopping enabled:")
+        print(f"\nEarly stopping enabled:")
         print(f"  Patience: {config.early_stopping_patience} epochs")
         print(f"  Min delta: {config.early_stopping_min_delta} (Dice improvement)")
         print(f"  This will save significant compute time on H100!")
@@ -686,7 +686,7 @@ def main(args):
         vertex_callback = VertexAICallback(
             primary_metric=config.vertex_ai_primary_metric
         )
-        print(f"\n✓ Vertex AI callback enabled")
+        print(f"\nVertex AI callback enabled")
         print(f"  Primary metric: {config.vertex_ai_primary_metric}")
 
     # ==================== Trainer Creation ====================
@@ -762,22 +762,22 @@ def main(args):
 
             writer.writerow([epoch, train_loss, val_loss, val_dice, val_hausdorff])
 
-    print(f"\n✓ Training history saved to: {csv_path}")
+    print(f"\nTraining history saved to: {csv_path}")
 
     # Upload training history to GCS if enabled
     if config.use_gcs and gcs_handler is not None:
         try:
             gcs_csv_path = f"{config.gcs_model_weights_prefix}training_history.csv"
             gcs_handler.upload_file(csv_path, gcs_csv_path)
-            print(f"✓ Uploaded training history to GCS: gs://{config.gcs_bucket}/{gcs_csv_path}")
+            print(f"Uploaded training history to GCS: gs://{config.gcs_bucket}/{gcs_csv_path}")
         except Exception as e:
-            print(f"⚠ Failed to upload training history to GCS: {e}")
+            print(f"Warning: Failed to upload training history to GCS: {e}")
 
     # ==================== Finalization ====================
     if wandb_run is not None:
         wandb_run.finish()
 
-    print("\n✓ Training completed successfully!")
+    print("\nTraining completed successfully!")
     print(f"Best model saved in: {config.checkpoint_dir}")
     if config.use_gcs:
         print(f"Checkpoints also uploaded to: gs://{config.gcs_bucket}/{config.gcs_model_weights_prefix}")

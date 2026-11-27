@@ -240,7 +240,7 @@ def save_checkpoint(
     if is_best:
         best_path = os.path.join(save_dir, "best_model.pth")
         torch.save(checkpoint, best_path)
-        print(f"✓ Saved NEW BEST model: {best_path} (Dice: {metrics.get('val_dice', 0):.4f})")
+        print(f"Saved NEW BEST model: {best_path} (Dice: {metrics.get('val_dice', 0):.4f})")
 
     # Always save as last model for resuming
     if save_last:
@@ -266,9 +266,9 @@ def save_checkpoint(
                     local_path,
                     f"{gcs_prefix}{gcs_name}"
                 )
-                print(f"  ↑ GCS: {gcs_uri}")
+                print(f"  Uploaded to GCS: {gcs_uri}")
             except Exception as e:
-                print(f"  ⚠ GCS upload failed for {gcs_name}: {e}")
+                print(f"  Warning: GCS upload failed for {gcs_name}: {e}")
                 print(f"    (Local checkpoint still saved: {local_path})")
                 # Continue - training should not fail if upload fails
 
@@ -357,7 +357,7 @@ if __name__ == "__main__":
     print("Testing logging utilities...")
 
     # Test time formatting
-    print(f"✓ Time formatting: {format_time(3661)}")  # Should be "1h 1m 1s"
+    print(f"Time formatting: {format_time(3661)}")  # Should be "1h 1m 1s"
 
     # Test metrics serialization
     test_metrics = {
@@ -365,6 +365,6 @@ if __name__ == "__main__":
         "dice": 0.89,
         "epoch": 10,
     }
-    print(f"✓ Metrics ready for JSON: {test_metrics}")
+    print(f"Metrics ready for JSON: {test_metrics}")
 
-    print("\n✓ All logging utility tests passed!")
+    print("\nAll logging utility tests passed!")
