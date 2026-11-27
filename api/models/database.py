@@ -1,12 +1,12 @@
 """
 SQLAlchemy ORM models for the MRI Viewer database.
 
-Defines the database schema per VIEWER_ARCHITECTURE.md:
+Defines the database schema:
 - patients: Patient records
 - studies: Study records (one study per imaging session)
 - series: Series records (one series per modality: T1, T1c, T2, FLAIR, SEG)
 - volumes: Volume data references (actual NIfTI file metadata)
-- segmentation_labels: Segmentation label metadata (ET, SNFH, NETC, RC)
+- segmentation_labels: Segmentation label metadata (NETC, SNFH, ET, RC)
 
 Relationships:
     Patient -> Studies (1:N)
@@ -180,18 +180,18 @@ class Volume(Base):
     Contains metadata about the NIfTI/DICOM volume file including
     geometry information (shape, spacing, origin) needed for rendering.
 
-    Per PITFALLS.md:
-    - Geometry must be extracted from NIfTI affine carefully
-    - Spacing and origin are critical for overlay alignment
+    The geometry is extracted from the NIfTI affine and recorded in file storage
+    order (array axes 0, 1, 2 as x, y, z), not in display orientation. The slice
+    and metadata endpoints reorient from the file's affine when serving.
 
     Attributes:
         volume_id: Primary key, unique volume identifier.
         series_id: Foreign key to Series.
         file_path: Absolute path to the volume file on disk.
         file_format: Format of the file (nifti, dicom).
-        shape_x, shape_y, shape_z: Volume dimensions in voxels.
-        spacing_x, spacing_y, spacing_z: Voxel spacing in mm.
-        origin_x, origin_y, origin_z: Volume origin in mm (from affine).
+        shape_x, shape_y, shape_z: Stored array dimensions in voxels.
+        spacing_x, spacing_y, spacing_z: Voxel spacing in mm along the stored axes.
+        origin_x, origin_y, origin_z: World position in mm of stored voxel (0, 0, 0).
         data_type: NumPy dtype (float32, uint16, int16).
         min_value: Minimum voxel value in volume.
         max_value: Maximum voxel value in volume.
@@ -264,17 +264,17 @@ class SegmentationLabel(Base):
     Segmentation label metadata for a segmentation volume.
 
     Defines the mapping from integer label values to semantic names
-    and display colors. For BraTS:
-    - Label 1: ET (Enhancing Tumor) - Red
+    and display colors. For BraTS 2024 GLI (see BRATS_DEFAULT_LABELS):
+    - Label 1: NETC (Non-Enhancing Tumor Core) - Green
     - Label 2: SNFH (Surrounding Non-enhancing FLAIR Hyperintensity) - Yellow
-    - Label 3: NETC (Non-enhancing Tumor Core) - Green
+    - Label 3: ET (Enhancing Tissue) - Red
     - Label 4: RC (Resection Cavity) - Blue
 
     Attributes:
         id: Auto-incrementing primary key.
         volume_id: Foreign key to segmentation Volume.
         label_value: Integer value in the segmentation mask (1, 2, 3, 4).
-        label_name: Semantic name (ET, SNFH, NETC, RC).
+        label_name: Semantic name (NETC, SNFH, ET, RC).
         color_hex: Hex color code for display (#FF0000, etc.).
         opacity: Default opacity for overlay (0.0 to 1.0).
         volume: Relationship to parent Volume.

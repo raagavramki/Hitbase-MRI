@@ -1,7 +1,7 @@
 """
 Pydantic schemas for the MRI Viewer API.
 
-Provides strictly-typed request/response models per VIEWER_ARCHITECTURE.md.
+Provides strictly-typed request/response models.
 These schemas are used for:
 - API request validation
 - API response serialization
@@ -119,8 +119,6 @@ class StudyListResponse(BaseModel):
     """
     Schema for paginated study list response.
 
-    Per VIEWER_ARCHITECTURE.md API contract.
-
     Example:
         {
             "studies": [
@@ -189,13 +187,15 @@ class VolumeInSeriesResponse(BaseModel):
     """
     Schema for volume when nested in series response.
 
-    Minimal volume info needed for selection in the UI.
+    Minimal volume info needed for selection in the UI. The shape is the stored
+    array shape (file storage order); the volume metadata endpoint gives the
+    shape in display orientation.
     """
 
     volume_id: str = Field(..., description="Unique volume identifier")
-    shape_x: int = Field(..., description="Volume width in voxels")
-    shape_y: int = Field(..., description="Volume height in voxels")
-    shape_z: int = Field(..., description="Volume depth (slices)")
+    shape_x: int = Field(..., description="Stored array size along axis 0 in voxels")
+    shape_y: int = Field(..., description="Stored array size along axis 1 in voxels")
+    shape_z: int = Field(..., description="Stored array size along axis 2 in voxels")
     is_segmentation: bool = Field(False, description="Whether this is a segmentation mask")
     segmentation_id: Optional[str] = Field(None, description="Linked segmentation volume ID")
 
@@ -204,9 +204,7 @@ class VolumeInSeriesResponse(BaseModel):
 
 class SeriesInStudyResponse(BaseModel):
     """
-    Schema for series when nested in study response.
-
-    Per VIEWER_ARCHITECTURE.md API contract for GET /api/studies.
+    Schema for series when nested in study response (GET /api/studies).
 
     Example:
         {
@@ -241,8 +239,6 @@ class PatientInStudyResponse(BaseModel):
 class StudyWithSeriesResponse(BaseModel):
     """
     Schema for study with nested series list.
-
-    Per VIEWER_ARCHITECTURE.md API contract.
     """
 
     study_id: str = Field(..., description="Unique study identifier")
@@ -348,9 +344,13 @@ class VolumeResponse(VolumeBase):
 
 class VolumeMetadataResponse(BaseModel):
     """
-    Schema for volume metadata endpoint response.
+    Schema for volume metadata endpoint response
+    (GET /api/volumes/{volume_id}/metadata).
 
-    Per VIEWER_ARCHITECTURE.md API contract for GET /api/volumes/{volume_id}/metadata.
+    Geometry is given in display orientation, the one the slice endpoint serves
+    (see DISPLAY_AXCODES in services/volume_service.py): axis 0 counts sagittal
+    slices from patient Right to Left, axis 1 coronal slices from Posterior to
+    Anterior, axis 2 axial slices from Inferior to Superior.
 
     Example:
         {
@@ -361,8 +361,8 @@ class VolumeMetadataResponse(BaseModel):
             "modality_type": "t1c",
             "shape": [240, 240, 155],
             "spacing": [1.0, 1.0, 1.0],
-            "origin": [-120.0, -120.0, -77.5],
-            "direction_cosines": [1, 0, 0, 0, 1, 0, 0, 0, 1],
+            "origin": [120.0, -120.0, -77.5],
+            "direction_cosines": [-1, 0, 0, 0, 1, 0, 0, 0, 1],
             "data_type": "float32",
             "min_value": 0.0,
             "max_value": 4095.0,
@@ -379,13 +379,22 @@ class VolumeMetadataResponse(BaseModel):
     modality: str = Field(..., description="DICOM modality (MR, CT, SEG)")
     modality_type: Optional[str] = Field(None, description="Specific modality type")
 
-    # Geometry as arrays (per API contract)
-    shape: list[int] = Field(..., description="Volume shape [x, y, z]")
-    spacing: list[float] = Field(..., description="Voxel spacing [x, y, z] in mm")
-    origin: list[float] = Field(..., description="Volume origin [x, y, z] in mm")
+    # Geometry as arrays, in display axis order (sagittal, coronal, axial)
+    shape: list[int] = Field(
+        ..., description="Number of [sagittal, coronal, axial] slices"
+    )
+    spacing: list[float] = Field(
+        ..., description="Slice spacing along [sagittal, coronal, axial] in mm"
+    )
+    origin: list[float] = Field(
+        ..., description="World position (RAS+, mm) of the voxel at slice index [0, 0, 0]"
+    )
     direction_cosines: list[float] = Field(
         default=[1, 0, 0, 0, 1, 0, 0, 0, 1],
-        description="Direction cosines (9 values, row-major)"
+        description=(
+            "Unit direction (RAS+ world) of increasing sagittal, then coronal, then "
+            "axial slice index (9 values)"
+        ),
     )
 
     # Data properties
@@ -408,7 +417,7 @@ class SegmentationLabelBase(BaseModel):
     """Base schema with common segmentation label fields."""
 
     label_value: int = Field(..., description="Integer value in segmentation mask")
-    label_name: str = Field(..., description="Semantic label name (ET, SNFH, NETC, RC)")
+    label_name: str = Field(..., description="Semantic label name (NETC, SNFH, ET, RC)")
     color_hex: str = Field(..., description="Hex color code (#RRGGBB)")
     opacity: float = Field(0.6, ge=0.0, le=1.0, description="Overlay opacity (0.0-1.0)")
 
@@ -443,9 +452,8 @@ class SegmentationLabelResponse(SegmentationLabelBase):
 
 class SegmentationColormapResponse(BaseModel):
     """
-    Schema for segmentation colormap endpoint response.
-
-    Per VIEWER_ARCHITECTURE.md API contract for GET /api/segmentations/{seg_id}/colormap.
+    Schema for segmentation colormap endpoint response
+    (GET /api/segmentations/{seg_id}/colormap).
 
     Example:
         {

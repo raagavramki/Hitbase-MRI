@@ -49,6 +49,8 @@ export default function PatientSidebar({ onUploadClick }: PatientSidebarProps) {
 
     // Set active volume with segmentation
     setActiveVolume(volume.volume_id, study.study_id, segmentationId);
+    // shape_z is the stored array depth, which is the axial slice count for the usual
+    // storage orders. VolumeViewer corrects it from the volume metadata otherwise.
     setTotalSlices(volume.shape_z);
     setSliceIndex(Math.floor(volume.shape_z / 2)); // Start at middle slice
   };

@@ -13,11 +13,12 @@ export interface VolumeMetadata {
   modality: string;
   modality_type: string | null;
 
-  // Geometry as arrays (per API contract)
-  shape: [number, number, number]; // [x, y, z]
-  spacing: [number, number, number]; // [x, y, z] in mm
-  origin: [number, number, number]; // [x, y, z] in mm
-  direction_cosines: number[]; // 9 values, row-major
+  // Geometry in display orientation, indexed like AXIS_MAP: [sagittal, coronal, axial].
+  // shape[AXIS_MAP[axis]] is the number of slices the slice endpoint serves for that axis.
+  shape: [number, number, number];
+  spacing: [number, number, number]; // mm between slices along each axis
+  origin: [number, number, number]; // world position (RAS+, mm) of slice index [0, 0, 0]
+  direction_cosines: number[]; // 9 values: unit direction of each axis in turn
 
   // Data properties
   data_type: string; // "float32" | "uint16" | "int16"
@@ -36,22 +37,36 @@ export interface VolumeMetadata {
 // ==================== Binary Slice Response ====================
 
 /**
- * Binary slice headers from backend
- * Per explicit binary contract (Phase 4A improvement)
+ * Binary slice headers from backend.
+ *
+ * The slice bytes are row-major and already oriented for display by the server:
+ * row 0 is the top of the screen and column 0 the left.
  */
 export interface SliceHeaders {
-  'x-volume-shape': string; // "width,height" or "rows,cols"
+  'x-volume-shape': string; // "rows,cols"
   'x-volume-dtype': 'float32' | 'uint16' | 'int16';
   'x-slice-index': string;
   'x-slice-axis': 'axial' | 'coronal' | 'sagittal';
   'x-total-slices': string;
-  'x-endian'?: 'little' | 'big'; // Added for Phase 4A
+  'x-slice-orientation'?: string; // "left,right,top,bottom" letters, e.g. "R,L,A,P"
+  'x-endian'?: 'little' | 'big'; // Not sent by the current backend; little is assumed
   'x-intensity-range'?: string; // "min,max" - optional debugging aid
   'content-length': string;
 }
 
+/**
+ * Anatomical letters at the four screen edges of a slice, as sent by the server
+ */
+export interface SliceOrientation {
+  left: string;
+  right: string;
+  top: string;
+  bottom: string;
+}
+
 export interface ParsedSliceHeaders {
   shape: [number, number]; // [rows, cols]
+  orientation?: SliceOrientation; // Absent if the server did not send it
   dtype: 'float32' | 'uint16' | 'int16';
   sliceIndex: number;
   axis: 'axial' | 'coronal' | 'sagittal';
@@ -65,6 +80,7 @@ export interface ParsedSliceHeaders {
 
 export interface Volume {
   volume_id: string;
+  // Stored array shape (file storage order), not display orientation
   shape_x: number;
   shape_y: number;
   shape_z: number;

@@ -1,5 +1,6 @@
 import { useViewerStore } from '../store/viewer-store';
 import { useSegmentationColormap } from '../hooks/useVolumeData';
+import { useStudyList } from '../hooks/useStudyList';
 
 // Full names for the BraTS 2024 regions, used when the API colormap has no description.
 const SEGMENT_DESCRIPTIONS: Record<string, string> = {
@@ -14,7 +15,7 @@ const SEGMENT_DESCRIPTIONS: Record<string, string> = {
  *
  * Controls for segmentation visualization:
  * - Global toggle on/off
- * - Per-region toggles (ET, SNFH, NETC, RC)
+ * - Per-region toggles (NETC, SNFH, ET, RC)
  * - Opacity slider
  * - Color legend
  */
@@ -34,6 +35,15 @@ export default function SegmentationOverlay() {
     activeSegmentationId,
     !!activeSegmentationId
   );
+
+  // Free-text description recorded for the segmentation series at upload. It is the
+  // only stored hint about where a mask comes from: the database has no field that
+  // tells a ground-truth mask from a model prediction.
+  const { data: studiesData } = useStudyList();
+  const segmentationDescription = studiesData?.studies
+    .flatMap((study) => study.series)
+    .find((series) => series.volumes?.some((v) => v.volume_id === activeSegmentationId))
+    ?.description;
 
   // Fallback to default BraTS labels if no colormap yet
   const segments = colormap?.segments || [
@@ -62,6 +72,11 @@ export default function SegmentationOverlay() {
         <p className="mono mt-1 text-xs text-clinical-text-dim">
           {isLoading ? 'Loading...' : 'BraTS Tumor Regions'}
         </p>
+        {segmentationDescription && (
+          <p className="mono mt-1 text-xs text-clinical-text-dim">
+            Series: {segmentationDescription}
+          </p>
+        )}
       </div>
 
       {/* Global Toggle */}

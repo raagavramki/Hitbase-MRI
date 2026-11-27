@@ -2,6 +2,7 @@ import { useEffect, useRef, useCallback, useState } from 'react';
 import { useViewerStore } from '../store/viewer-store';
 import { useSliceData } from '../hooks/useSliceData';
 import { useVolumeMetadata, useSegmentationColormap } from '../hooks/useVolumeData';
+import { AXIS_MAP } from '../types/api';
 
 /**
  * VolumeViewer Component
@@ -10,8 +11,14 @@ import { useVolumeMetadata, useSegmentationColormap } from '../hooks/useVolumeDa
  * zoom, and pan capabilities. Overlays segmentation with per-region
  * visibility and opacity control.
  *
- * CRITICAL (Pitfall 5): Segmentation uses nearest-neighbor interpolation
- * and must have identical dimensions to the MR volume.
+ * Orientation: the server sends every slice already oriented for display (row 0 =
+ * top of the screen, column 0 = left) together with the anatomical letters for the
+ * four edges. This component draws the rows as received and prints those letters;
+ * it never assumes an orientation itself.
+ *
+ * The segmentation is drawn with nearest-neighbor scaling, because interpolating
+ * label values would invent labels along region borders. It is blended pixel for
+ * pixel, so its slice must have the same dimensions as the MR slice.
  */
 export default function VolumeViewer() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -29,6 +36,7 @@ export default function VolumeViewer() {
     setPan,
     setWindowLevel,
     setSliceIndex,
+    setTotalSlices,
     segmentationVisible,
     segmentationOpacity,
     segmentVisibility,
@@ -39,29 +47,50 @@ export default function VolumeViewer() {
   const [dragMode, setDragMode] = useState<'wl' | 'pan' | null>(null);
   const dragStartRef = useRef<{ x: number; y: number; wc: number; ww: number; panX: number; panY: number } | null>(null);
 
+  // Fetch volume metadata (display-oriented geometry and W/L defaults)
+  const { data: metadata, isLoading: isLoadingMetadata } = useVolumeMetadata(
+    activeVolumeId!,
+    !!activeVolumeId
+  );
+
+  // Number of slices along the viewed axis, from the display-oriented shape. The
+  // sidebar seeds the store from the stored array shape, which is a different number
+  // for files stored in another axis order, so slices are only requested once the
+  // store agrees with the server.
+  const axisSlices = metadata ? metadata.shape[AXIS_MAP[axis]] : null;
+  const sliceRangeReady = axisSlices !== null && axisSlices === totalSlices;
+
+  useEffect(() => {
+    if (axisSlices !== null && axisSlices !== totalSlices) {
+      setTotalSlices(axisSlices);
+      setSliceIndex(Math.floor(axisSlices / 2)); // Start at middle slice
+    }
+  }, [axisSlices, totalSlices, setTotalSlices, setSliceIndex]);
+
   // Fetch current MR slice data
   const { data: sliceData, isLoading: isLoadingSlice } = useSliceData({
     volumeId: activeVolumeId!,
     axis,
     index: sliceIndex,
-    enabled: !!activeVolumeId,
+    enabled: !!activeVolumeId && sliceRangeReady,
   });
 
-  // Fetch segmentation slice data (slice-first approach per Phase 4A feedback)
+  // Fetch segmentation slice data (slice by slice, like the MR)
   const { data: segSliceData, isLoading: isLoadingSegSlice } = useSliceData({
     volumeId: activeSegmentationId!,
     axis,
     index: sliceIndex,
-    enabled: !!activeSegmentationId && segmentationVisible,
+    enabled: !!activeSegmentationId && segmentationVisible && sliceRangeReady,
   });
-
-  // Fetch volume metadata for display info
-  const { data: metadata } = useVolumeMetadata(activeVolumeId!, !!activeVolumeId);
 
   // Fetch segmentation colormap
   const { data: colormap } = useSegmentationColormap(activeSegmentationId, !!activeSegmentationId);
 
-  const isLoading = isLoadingSlice || (segmentationVisible && isLoadingSegSlice);
+  const isLoading =
+    isLoadingMetadata || isLoadingSlice || (segmentationVisible && isLoadingSegSlice);
+
+  // Edge letters sent with the slice; undefined (nothing drawn) if the server sent none
+  const orientation = sliceData?.metadata.orientation;
 
   // Update window/level from metadata when volume changes
   useEffect(() => {
@@ -96,8 +125,9 @@ export default function VolumeViewer() {
   /**
    * Render MR slice with segmentation overlay
    *
-   * CRITICAL: Uses nearest-neighbor for segmentation (Pitfall 5)
-   * CRITICAL: Verifies dimensions match before overlaying (Pitfall 5)
+   * The slice is drawn row by row as received (already display-oriented by the
+   * server). The overlay is only blended if its dimensions match the MR slice,
+   * and scaling uses nearest-neighbor so label borders stay exact.
    */
   const renderSlice = useCallback(() => {
     if (!canvasRef.current || !sliceData) return;
@@ -145,7 +175,7 @@ export default function VolumeViewer() {
       const segShape = segSliceData.metadata.shape;
       const [segHeight, segWidth] = segShape;
 
-      // CRITICAL: Verify dimensions match (Pitfall 5)
+      // The overlay is blended index for index, so the dimensions must match
       if (segWidth !== width || segHeight !== height) {
         console.error(
           `Segmentation dimensions mismatch! MR: ${width}x${height}, Seg: ${segWidth}x${segHeight}`
@@ -189,7 +219,7 @@ export default function VolumeViewer() {
     // Clear and draw
     ctx.clearRect(0, 0, width, height);
 
-    // Use nearest-neighbor interpolation (critical for segmentation - Pitfall 5)
+    // Use nearest-neighbor interpolation (smoothing would blur label borders)
     ctx.imageSmoothingEnabled = false;
 
     ctx.putImageData(imageData, 0, 0);
@@ -307,9 +337,11 @@ export default function VolumeViewer() {
         <>
           <canvas
             ref={canvasRef}
-            className="h-auto w-auto object-contain"
+            className="w-auto object-contain"
             style={{
-              maxHeight: 'calc(100% - 80px)', // Leave room for controls
+              // Fill the viewport height, leaving room for the orientation letters and
+              // the slice controls; the width follows from the slice's aspect ratio.
+              height: 'calc(100% - 220px)',
               maxWidth: '100%',
               transform: `scale(${zoom}) translate(${pan.x / zoom}px, ${pan.y / zoom}px)`,
               transformOrigin: 'center center',
@@ -320,20 +352,20 @@ export default function VolumeViewer() {
             onContextMenu={(e) => e.preventDefault()}
           />
 
-          {/* Orientation Labels */}
-          {metadata && (
+          {/* Orientation labels: the letters the server sent with this slice */}
+          {orientation && (
             <>
               <div className="absolute left-4 top-1/2 -translate-y-1/2 mono text-sm font-semibold text-clinical-text-dim">
-                L
+                {orientation.left}
               </div>
               <div className="absolute right-4 top-1/2 -translate-y-1/2 mono text-sm font-semibold text-clinical-text-dim">
-                R
+                {orientation.right}
               </div>
               <div className="absolute left-1/2 top-4 -translate-x-1/2 mono text-sm font-semibold text-clinical-text-dim">
-                A
+                {orientation.top}
               </div>
-              <div className="absolute bottom-20 left-1/2 -translate-x-1/2 mono text-sm font-semibold text-clinical-text-dim">
-                P
+              <div className="absolute bottom-24 left-1/2 -translate-x-1/2 mono text-sm font-semibold text-clinical-text-dim">
+                {orientation.bottom}
               </div>
             </>
           )}

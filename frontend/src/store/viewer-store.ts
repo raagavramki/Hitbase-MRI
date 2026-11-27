@@ -98,9 +98,9 @@ const initialWindowLevel: WindowLevelState = {
 };
 
 const initialSegmentVisibility: SegmentVisibility = {
-  1: true, // ET
+  1: true, // NETC
   2: true, // SNFH
-  3: true, // NETC
+  3: true, // ET
   4: true, // RC
 };
 

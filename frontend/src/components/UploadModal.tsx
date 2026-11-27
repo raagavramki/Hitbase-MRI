@@ -238,7 +238,8 @@ export default function UploadModal({ onClose }: UploadModalProps) {
       onClose();
     } catch (error) {
       console.error('Upload failed:', error);
-      alert('Upload failed. Check console for details.');
+      const reason = error instanceof Error ? error.message : 'Check console for details.';
+      alert(`Upload failed: ${reason}`);
     }
   };
 

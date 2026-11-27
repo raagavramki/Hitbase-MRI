@@ -7,7 +7,7 @@
  * - Header parsing (explicit binary contract)
  * - Type-safe wrappers
  *
- * Per Phase 4A improvements: All binary headers explicitly parsed.
+ * All binary response headers are parsed explicitly.
  */
 
 import type {
@@ -16,6 +16,7 @@ import type {
   PatientListResponse,
   SegmentationColormapResponse,
   ParsedSliceHeaders,
+  SliceOrientation,
   SliceData,
   UploadResponse,
   APIError,
@@ -85,7 +86,6 @@ export async function fetchArrayBuffer(url: string, options?: RequestInit): Prom
 
 /**
  * Parse binary slice headers into typed metadata
- * Per explicit binary contract (Phase 4A)
  */
 export function parseSliceHeaders(headers: Headers): ParsedSliceHeaders {
   const getHeader = (name: string): string => {
@@ -96,7 +96,7 @@ export function parseSliceHeaders(headers: Headers): ParsedSliceHeaders {
     return value;
   };
 
-  // Shape: "rows,cols" or "width,height"
+  // Shape: "rows,cols"
   const shapeStr = getHeader('x-volume-shape');
   const [rows, cols] = shapeStr.split(',').map(Number);
 
@@ -107,6 +107,14 @@ export function parseSliceHeaders(headers: Headers): ParsedSliceHeaders {
   const sliceIndex = Number(getHeader('x-slice-index'));
   const axis = getHeader('x-slice-axis') as 'axial' | 'coronal' | 'sagittal';
   const totalSlices = Number(getHeader('x-total-slices'));
+
+  // Edge letters "left,right,top,bottom". Optional: without them no letters are shown.
+  let orientation: SliceOrientation | undefined;
+  const orientationParts = headers.get('x-slice-orientation')?.split(',').map((s) => s.trim());
+  if (orientationParts?.length === 4 && orientationParts.every((s) => s.length > 0)) {
+    const [left, right, top, bottom] = orientationParts;
+    orientation = { left, right, top, bottom };
+  }
 
   // Endianness (default to little if not specified)
   const endian = (headers.get('x-endian') as 'little' | 'big') || 'little';
@@ -124,6 +132,7 @@ export function parseSliceHeaders(headers: Headers): ParsedSliceHeaders {
 
   return {
     shape: [rows, cols],
+    orientation,
     dtype,
     sliceIndex,
     axis,
@@ -158,7 +167,8 @@ export function arrayBufferToTypedArray(
 /**
  * Fetch a single 2D slice as binary data
  *
- * Per Phase 4A: Slice-first approach for both MR and segmentation
+ * Used for both MR and segmentation: each is fetched slice by slice, and the
+ * server orients both the same way from their own affines.
  */
 export async function fetchSlice(
   volumeId: string,
@@ -266,9 +276,11 @@ export async function deleteStudy(studyId: string): Promise<{ status: string; st
 /**
  * Fetch full volume as binary stream
  *
- * WARNING: Per PITFALLS.md, this can exhaust browser memory.
- * Only use for small volumes or when absolutely necessary.
- * Prefer slice-based loading.
+ * WARNING: This can exhaust browser memory. Only use for small volumes or when
+ * absolutely necessary. Prefer slice-based loading.
+ *
+ * The voxels and the shape are in file storage order. Unlike fetchSlice, nothing
+ * is reoriented for display, so do not draw slices cut from this array.
  */
 export async function fetchFullVolume(
   volumeId: string,

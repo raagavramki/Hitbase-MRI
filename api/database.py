@@ -2,7 +2,7 @@
 Database connection module for the MRI Viewer API.
 
 Provides async SQLite database connection using aiosqlite and SQLAlchemy.
-Designed for lightweight, single-user/small-team deployment per VIEWER_ARCHITECTURE.md.
+Designed for lightweight, single-user/small-team deployment.
 
 Usage:
     from database import get_db, init_db, engine

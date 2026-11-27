@@ -1,4 +1,3 @@
-import { useEffect, useCallback } from 'react';
 import { useViewerStore } from '../store/viewer-store';
 
 /**
@@ -7,40 +6,13 @@ import { useViewerStore } from '../store/viewer-store';
  * Provides slice navigation controls:
  * - Slider for direct slice selection
  * - Previous/Next buttons
- * - Keyboard shortcuts (ArrowUp/Down, W/S)
- * - Scroll wheel navigation (handled in parent)
+ *
+ * Keyboard shortcuts (ArrowUp/Down, W/S) are handled once, in KeyboardShortcuts; the
+ * scroll wheel is handled in VolumeViewer.
  */
 export default function SliceControls() {
   const { sliceIndex, totalSlices, nextSlice, prevSlice, setSliceIndex } =
     useViewerStore();
-
-  /**
-   * Keyboard navigation
-   */
-  const handleKeyDown = useCallback(
-    (e: KeyboardEvent) => {
-      switch (e.key) {
-        case 'ArrowUp':
-        case 'w':
-        case 'W':
-          e.preventDefault();
-          nextSlice();
-          break;
-        case 'ArrowDown':
-        case 's':
-        case 'S':
-          e.preventDefault();
-          prevSlice();
-          break;
-      }
-    },
-    [nextSlice, prevSlice]
-  );
-
-  useEffect(() => {
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleKeyDown]);
 
   if (totalSlices === 0) return null;
 

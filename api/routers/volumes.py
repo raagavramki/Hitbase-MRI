@@ -6,10 +6,13 @@ Provides endpoints for:
 - GET /volumes/{id}/slice: Single 2D slice (raw binary)
 - GET /volumes/{id}/data: Full volume (raw binary stream)
 
-Per VIEWER_ARCHITECTURE.md:
-- Binary responses use application/octet-stream (Anti-Pattern 2)
+Conventions:
+- Binary responses use application/octet-stream (raw bytes, not base64 or PNG)
 - Headers include X-Volume-Shape and X-Volume-Dtype
 - Uses StreamingResponse for large data transfers
+- /metadata and /slice use the display orientation defined in
+  services/volume_service.py (DISPLAY_AXCODES); /data and /shape are in file
+  storage order
 
 Usage:
     from routers.volumes import router
@@ -53,32 +56,57 @@ def get_volume_service() -> VolumeService:
     "/volumes/{volume_id}/metadata",
     response_model=VolumeMetadataResponse,
     summary="Get volume metadata",
-    description="Returns JSON metadata for a volume including shape, spacing, origin, and windowing defaults.",
+    description=(
+        "Returns JSON metadata for a volume including shape, spacing, origin, and "
+        "windowing defaults. Geometry is in display axis order (sagittal, coronal, axial)."
+    ),
 )
 async def get_volume_metadata(
     volume_id: str,
     db: AsyncSession = Depends(get_db),
+    volume_service: VolumeService = Depends(get_volume_service),
 ) -> VolumeMetadataResponse:
     """
     Get volume metadata in JSON format.
 
-    Per VIEWER_ARCHITECTURE.md API contract for GET /api/volumes/{volume_id}/metadata.
+    The geometry fields describe the volume as the slice endpoint serves it:
+    shape[axis] is the number of slices for that slice axis.
 
     Args:
         volume_id: Unique volume identifier.
         db: Database session (injected).
+        volume_service: Volume service (injected).
 
     Returns:
         VolumeMetadataResponse with shape, spacing, origin, windowing, etc.
 
     Raises:
-        HTTPException 404: Volume not found.
+        HTTPException 404: Volume or its file not found.
+        HTTPException 400: The file's affine does not define an orientation.
     """
     service = MetadataService(db)
     metadata = await service.get_volume_metadata(volume_id)
+    volume = await service.get_volume(volume_id)
 
-    if not metadata:
+    if not metadata or not volume:
         raise HTTPException(status_code=404, detail=f"Volume {volume_id} not found")
+
+    # The database keeps the geometry in file storage order. Replace it with the
+    # display-oriented geometry so that it matches the slices the client receives.
+    try:
+        geometry = volume_service.get_display_geometry(volume.file_path)
+    except FileNotFoundError:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Volume file not found: {volume.file_path}"
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    metadata.shape = list(geometry.shape)
+    metadata.spacing = list(geometry.spacing)
+    metadata.origin = list(geometry.origin)
+    metadata.direction_cosines = geometry.direction_cosines
 
     return metadata
 
@@ -88,16 +116,26 @@ async def get_volume_metadata(
 @router.get(
     "/volumes/{volume_id}/slice",
     summary="Get single 2D slice",
-    description="Returns a single 2D slice as raw binary data (float32).",
+    description=(
+        "Returns a single 2D slice as raw binary data (float32, row-major), oriented "
+        "for display: row 0 is the top of the screen and column 0 the left."
+    ),
     responses={
         200: {
             "content": {"application/octet-stream": {}},
             "description": "Raw binary slice data",
             "headers": {
-                "X-Volume-Shape": {"description": "Slice dimensions as 'width,height'"},
+                "X-Volume-Shape": {"description": "Slice dimensions as 'rows,columns'"},
                 "X-Volume-Dtype": {"description": "NumPy dtype (float32)"},
                 "X-Slice-Index": {"description": "Slice index returned"},
                 "X-Slice-Axis": {"description": "Axis name (axial/coronal/sagittal)"},
+                "X-Total-Slices": {"description": "Number of slices along this axis"},
+                "X-Slice-Orientation": {
+                    "description": (
+                        "Anatomical letters at the left,right,top,bottom edges "
+                        "(e.g. 'R,L,A,P' for axial)"
+                    )
+                },
             },
         },
     },
@@ -112,14 +150,16 @@ async def get_volume_slice(
     """
     Get a single 2D slice from a volume as raw binary.
 
-    Per VIEWER_ARCHITECTURE.md:
     - Returns raw binary (not base64/PNG) for performance
     - Frontend receives ArrayBuffer directly
+    - The slice is oriented for display from the volume's own affine; the
+      convention and the slice index direction are defined in
+      services/volume_service.py (DISPLAY_AXCODES)
 
     Args:
         volume_id: Unique volume identifier.
         index: Slice index (0-based).
-        axis: Axis perpendicular to slice (0=sagittal, 1=coronal, 2=axial).
+        axis: Anatomical axis perpendicular to slice (0=sagittal, 1=coronal, 2=axial).
         db: Database session (injected).
         volume_service: Volume service (injected).
 
@@ -160,6 +200,7 @@ async def get_volume_slice(
         "X-Slice-Index": str(index),
         "X-Slice-Axis": slice_meta["axis_name"],
         "X-Total-Slices": str(slice_meta["total_slices"]),
+        "X-Slice-Orientation": ",".join(slice_meta["orientation"]),
         "Content-Length": str(len(slice_bytes)),
     }
 
@@ -175,13 +216,18 @@ async def get_volume_slice(
 @router.get(
     "/volumes/{volume_id}/data",
     summary="Get full volume data",
-    description="Streams the entire 3D volume as raw binary data (float32).",
+    description=(
+        "Streams the entire 3D volume as raw binary data (float32) in file storage "
+        "order. Unlike /slice, it is not reoriented for display."
+    ),
     responses={
         200: {
             "content": {"application/octet-stream": {}},
             "description": "Raw binary volume data",
             "headers": {
-                "X-Volume-Shape": {"description": "Volume dimensions as 'x,y,z'"},
+                "X-Volume-Shape": {
+                    "description": "Volume dimensions as 'x,y,z' in file storage order"
+                },
                 "X-Volume-Dtype": {"description": "NumPy dtype (float32)"},
             },
         },
@@ -196,7 +242,9 @@ async def get_volume_data(
     """
     Stream the full 3D volume as raw binary data.
 
-    Per VIEWER_ARCHITECTURE.md API contract for GET /api/volumes/{volume_id}/data.
+    The voxels are sent in file storage order (C order of the stored x,y,z array).
+    This endpoint does NOT apply the display orientation used by the slice
+    endpoint, so a client must not mix slices cut from it with /slice responses.
 
     WARNING: This loads the entire volume into memory. For large volumes,
     consider using the slice endpoint for lazy loading.
@@ -296,8 +344,6 @@ async def get_segmentation_colormap(
     """
     Get colormap for a segmentation volume.
 
-    Per VIEWER_ARCHITECTURE.md API contract for GET /api/segmentations/{seg_id}/colormap.
-
     Args:
         seg_id: Segmentation volume ID.
         db: Database session (injected).
@@ -325,7 +371,9 @@ async def get_segmentation_colormap(
 @router.get(
     "/volumes/{volume_id}/shape",
     summary="Get volume shape",
-    description="Quick endpoint to get volume dimensions without loading data.",
+    description=(
+        "Quick endpoint to get volume dimensions (file storage order) without loading data."
+    ),
 )
 async def get_volume_shape(
     volume_id: str,
@@ -334,7 +382,8 @@ async def get_volume_shape(
     """
     Get volume shape without loading data.
 
-    Useful for checking dimensions before requesting full volume.
+    Useful for checking dimensions before requesting full volume. The shape is in
+    file storage order, like the /data endpoint; /metadata reports display order.
 
     Args:
         volume_id: Unique volume identifier.

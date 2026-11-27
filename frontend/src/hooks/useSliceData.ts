@@ -6,7 +6,7 @@
  * - LRU cache for in-memory optimization
  * - Automatic prefetching of adjacent slices
  *
- * Per Phase 4A improvements:
+ * Design:
  * - Query key does NOT include WL (display transform only)
  * - Raw slice cached separately from display
  * - Prefetch ±2 slices for smooth scrolling

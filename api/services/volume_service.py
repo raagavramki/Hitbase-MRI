@@ -6,13 +6,15 @@ Handles:
 - Geometry extraction (shape, spacing, origin) from affine matrix
 - Memory-efficient slice reading using nibabel's array proxy
 - Min/max intensity computation for Window/Level defaults
+- Reorienting slices for display from each volume's own affine
 
-Per PITFALLS.md:
-- Pitfall 1 (RAS/LPS): We work in NIfTI's native RAS+ coordinate system.
-  Coordinate transformation to viewer space happens at the frontend.
-- Pitfall 3 (Memory): Uses nibabel's memory-mapped loading to avoid loading
-  entire volumes into memory for single slice reads.
-- Pitfall 4 (Window/Level): Always computes actual min/max from data.
+Notes:
+- Orientation: NIfTI files can be stored in any axis order and direction (BraTS 2024
+  is LAS). Slices are never served in storage order: read_slice() reorients them into
+  the display convention documented at DISPLAY_AXCODES below.
+- Memory: Uses nibabel's lazy array proxy to avoid loading entire volumes into memory
+  for single slice reads.
+- Window/Level: Always computes actual min/max from data.
 
 Usage:
     from services.volume_service import VolumeService
@@ -33,14 +35,85 @@ import nibabel as nib
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
+# ==================== Display Convention ====================
+
+# Slices are served in the radiological display convention. Row 0 of a slice is the top
+# of the screen and column 0 is the left of the screen:
+#
+#   axial:    top = Anterior, bottom = Posterior, left = patient Right, right = patient Left
+#   coronal:  top = Superior, bottom = Inferior,  left = patient Right, right = patient Left
+#   sagittal: top = Superior, bottom = Inferior,  left = Anterior,      right = Posterior
+#
+# Slice index 0 is the most Inferior (axial), most Posterior (coronal) or most Right
+# (sagittal) slice; the index increases toward Superior, Anterior and Left.
+#
+# The table below is the single definition of that convention. For each slice axis
+# (0 = sagittal, 1 = coronal, 2 = axial) it gives the anatomical direction in which the
+# row index, the column index and the slice index increase, as nibabel axis codes.
+DISPLAY_AXCODES: dict[int, tuple[str, str, str]] = {
+    0: ("I", "P", "L"),  # sagittal
+    1: ("I", "L", "A"),  # coronal
+    2: ("P", "L", "S"),  # axial
+}
+
+# Axis order of the volume as the viewer navigates it: number of sagittal, coronal and
+# axial slices, each counted in the direction its slice index increases.
+DISPLAY_VOLUME_AXCODES: tuple[str, str, str] = tuple(
+    DISPLAY_AXCODES[axis][2] for axis in (0, 1, 2)
+)
+
+_OPPOSITE_AXCODE = {"L": "R", "R": "L", "A": "P", "P": "A", "S": "I", "I": "S"}
+
+
+def slice_edge_labels(axis: int) -> tuple[str, str, str, str]:
+    """
+    Get the anatomical letters at the four edges of a displayed slice.
+
+    Args:
+        axis: Slice axis (0 = sagittal, 1 = coronal, 2 = axial).
+
+    Returns:
+        Letters for the (left, right, top, bottom) screen edges, for example
+        ("R", "L", "A", "P") for an axial slice.
+    """
+    row_code, col_code, _ = DISPLAY_AXCODES[axis]
+    return (_OPPOSITE_AXCODE[col_code], col_code, _OPPOSITE_AXCODE[row_code], row_code)
+
+
+def _orientation_transform(affine: np.ndarray, axcodes: tuple[str, str, str]) -> np.ndarray:
+    """
+    Map the stored array axes of a volume onto a target anatomical orientation.
+
+    The stored orientation comes from nibabel's io_orientation, which assigns each array
+    axis to the closest anatomical axis. For an oblique affine the result is therefore
+    the nearest cardinal orientation; the data are never resampled.
+
+    Args:
+        affine: 4x4 voxel-to-world (RAS+) affine of the volume.
+        axcodes: Direction in which each target axis increases (nibabel axis codes).
+
+    Returns:
+        Integer array of shape (3, 2). Row i holds, for stored array axis i, the target
+        axis it becomes and 1 or -1 depending on whether it must be flipped.
+
+    Raises:
+        ValueError: If the affine does not define an orientation for every axis.
+    """
+    stored = nib.orientations.io_orientation(affine)
+    if np.isnan(stored).any():
+        raise ValueError("Cannot determine the volume orientation from its affine")
+    target = nib.orientations.axcodes2ornt(axcodes)
+    return nib.orientations.ornt_transform(stored, target).astype(int)
+
+
 def resolve_volume_path(file_path: str) -> Path:
     """
     Resolve a stored volume path on the current machine.
 
-    The viewer database stores absolute paths. Records created on another machine (for
-    example Windows paths such as C:\\Users\\...\\Hitbase-MRI\\data\\uploads\\...) do not
-    exist here, so the part from the `data` folder onwards is re-anchored at this
-    project's root.
+    The viewer database stores absolute paths. Records created on another machine or
+    in another checkout (including paths that use backslash separators) do not exist
+    here, so the part from the `data` folder onwards is re-anchored at this project's
+    root.
 
     Args:
         file_path: Path as stored in the database.
@@ -66,15 +139,16 @@ class VolumeGeometry:
     """
     Geometry information extracted from a NIfTI volume.
 
-    Per PITFALLS.md Pitfall 2: Geometry must be extracted correctly
-    from the NIfTI affine matrix for proper overlay alignment.
+    Geometry is taken from the NIfTI affine matrix, because an image and its
+    segmentation overlay only line up if both are placed by their affines.
 
     Attributes:
         shape: Volume dimensions (x, y, z) in voxels.
         spacing: Voxel spacing (x, y, z) in mm, derived from affine.
         origin: Volume origin (x, y, z) in mm, from affine translation.
-        direction_cosines: 9-element list of direction cosines (row-major 3x3).
-        affine: Original 4x4 affine transformation matrix.
+        direction_cosines: 9-element list: the unit direction of array axis x, then y,
+            then z, each in RAS+ world coordinates.
+        affine: 4x4 voxel-to-world affine the other fields were derived from.
     """
 
     shape: tuple[int, int, int]
@@ -89,8 +163,8 @@ class VolumeIntensityStats:
     """
     Intensity statistics for a volume.
 
-    Per PITFALLS.md Pitfall 4: Always calculate actual min/max
-    for proper Window/Level defaults.
+    MR intensities have no fixed scale, so Window/Level defaults are always derived
+    from the actual min/max of the data.
 
     Attributes:
         min_value: Minimum voxel intensity.
@@ -134,15 +208,15 @@ class VolumeService:
     - Reading individual slices without loading full volume
     - Computing intensity statistics
 
-    The service uses nibabel's memory-mapped loading to minimize
-    memory usage, addressing PITFALLS.md Pitfall 3 (Memory Exhaustion).
+    The service uses nibabel's lazy array proxy so that reading one slice does
+    not hold a whole volume in memory.
     """
 
-    # Supported axis names for slice extraction
+    # Slice axes are anatomical planes, whatever the storage order of the file
     AXIS_NAMES = {
-        0: "sagittal",   # X-axis (left-right)
-        1: "coronal",    # Y-axis (front-back)
-        2: "axial",      # Z-axis (head-feet)
+        0: "sagittal",   # slices stacked along the left-right axis
+        1: "coronal",    # slices stacked along the posterior-anterior axis
+        2: "axial",      # slices stacked along the inferior-superior axis
     }
 
     def __init__(self) -> None:
@@ -151,27 +225,27 @@ class VolumeService:
 
     # ==================== Geometry Extraction ====================
 
-    def _extract_geometry(self, nifti_img: nib.Nifti1Image) -> VolumeGeometry:
+    def _extract_geometry(
+        self,
+        affine: np.ndarray,
+        shape: tuple[int, ...],
+    ) -> VolumeGeometry:
         """
-        Extract geometry information from a NIfTI image.
+        Extract geometry information from a voxel-to-world affine.
 
-        Per api/dicom_converter.py pattern, extracts:
+        Same derivation as api/dicom_converter.py:
         - Spacing from affine column magnitudes
         - Origin from affine translation column
         - Direction cosines from normalized affine columns
 
         Args:
-            nifti_img: Loaded nibabel NIfTI image.
+            affine: 4x4 voxel-to-world (RAS+) affine.
+            shape: Array shape the affine applies to; only the first 3 dims are used.
 
         Returns:
             VolumeGeometry with extracted spatial information.
         """
-        affine = nifti_img.affine
-        header = nifti_img.header
-        shape = nifti_img.shape[:3]  # First 3 dims (ignore 4th if present)
-
         # Extract spacing from affine column magnitudes
-        # Consistent with api/dicom_converter.py lines 130-145
         x_vec = affine[:3, 0]
         y_vec = affine[:3, 1]
         z_vec = affine[:3, 2]
@@ -200,7 +274,7 @@ class VolumeService:
         else:
             z_cosine = np.array([0, 0, 1])
 
-        # Direction cosines as row-major 3x3 matrix flattened
+        # Unit direction of each array axis in turn (x, then y, then z)
         direction_cosines = (
             x_cosine.tolist() + y_cosine.tolist() + z_cosine.tolist()
         )
@@ -223,10 +297,10 @@ class VolumeService:
         """
         Compute intensity statistics from a NIfTI image.
 
-        Per PITFALLS.md Pitfall 3 (Memory): For large volumes, we sample
-        a subset of slices to estimate min/max rather than loading the
-        entire volume. For accurate stats on small volumes or when
-        precision is critical, set sample_slices=0 to load full volume.
+        To limit memory use on large volumes, we sample a subset of slices
+        to estimate min/max rather than loading the entire volume. For
+        accurate stats on small volumes or when precision is critical, set
+        sample_slices=0 to load full volume.
 
         Args:
             nifti_img: Loaded nibabel NIfTI image.
@@ -262,8 +336,8 @@ class VolumeService:
             min_val = float(np.nanmin(data))
             max_val = float(np.nanmax(data))
         else:
-            # Sample evenly spaced slices for memory efficiency
-            # Per PITFALLS.md Pitfall 3: avoid loading full volume
+            # Sample evenly spaced slices (along the stored third axis; min/max do not
+            # depend on orientation) to avoid loading the full volume
             slice_indices = np.linspace(0, num_slices - 1, sample_slices, dtype=int)
 
             min_vals = []
@@ -335,8 +409,8 @@ class VolumeService:
                 f"Invalid volume dimensions: {nifti_img.shape}. Expected 3D or 4D."
             )
 
-        # Extract geometry
-        geometry = self._extract_geometry(nifti_img)
+        # Extract geometry (first 3 dims; a 4th dim, if present, is ignored)
+        geometry = self._extract_geometry(nifti_img.affine, nifti_img.shape[:3])
 
         # Compute intensity statistics
         sample_count = 0 if compute_full_stats else 10
@@ -358,26 +432,34 @@ class VolumeService:
         axis: int = 2,
     ) -> np.ndarray:
         """
-        Read a single 2D slice from a NIfTI volume.
+        Read a single 2D slice from a NIfTI volume, oriented for display.
 
-        Per PITFALLS.md Pitfall 3 (Memory): Uses nibabel's array proxy
-        to load only the requested slice without loading the entire
-        volume into memory.
+        The slice is taken along the anatomical axis that was asked for, whatever the
+        storage order of the file, and is returned in the display convention defined
+        by DISPLAY_AXCODES: row 0 is the top of the screen, column 0 the left. The
+        orientation comes from the volume's own affine, so an image and a mask stored
+        in different orientations still line up. For an oblique affine the closest
+        cardinal orientation is used; the data are not resampled.
+
+        Uses nibabel's array proxy to load only the requested slice without
+        holding the entire volume in memory.
 
         Args:
             file_path: Path to the NIfTI file.
-            slice_index: Index of the slice to read (0-based).
-            axis: Axis perpendicular to the slice plane:
-                  0 = sagittal (YZ plane, slice along X)
-                  1 = coronal (XZ plane, slice along Y)
-                  2 = axial (XY plane, slice along Z) [default]
+            slice_index: Index of the slice to read (0-based). Index 0 is the most
+                Inferior (axial), Posterior (coronal) or Right (sagittal) slice.
+            axis: Anatomical axis perpendicular to the slice plane:
+                  0 = sagittal
+                  1 = coronal
+                  2 = axial [default]
 
         Returns:
-            2D numpy array containing the slice data.
+            2D float32 numpy array (rows, columns) containing the slice data.
 
         Raises:
             FileNotFoundError: If the file doesn't exist.
-            ValueError: If slice_index or axis is out of bounds.
+            ValueError: If slice_index or axis is out of bounds, or the affine does
+                not define an orientation.
         """
         path = resolve_volume_path(file_path)
 
@@ -387,12 +469,20 @@ class VolumeService:
         if axis not in (0, 1, 2):
             raise ValueError(f"Invalid axis: {axis}. Must be 0, 1, or 2.")
 
-        # Load with memory mapping
+        # Load lazily (header only until the data are indexed)
         nifti_img = nib.load(str(path))
         shape = nifti_img.shape[:3]
 
+        # Which stored array axis becomes the display row, column and slice axis, and
+        # whether each one runs against the display direction
+        transform = _orientation_transform(nifti_img.affine, DISPLAY_AXCODES[axis])
+        row_axis, col_axis, slice_axis = (int(a) for a in np.argsort(transform[:, 0]))
+        row_flip, col_flip, slice_flip = (
+            transform[a, 1] < 0 for a in (row_axis, col_axis, slice_axis)
+        )
+
         # Validate slice index
-        max_index = shape[axis] - 1
+        max_index = shape[slice_axis] - 1
         if slice_index < 0 or slice_index > max_index:
             raise ValueError(
                 f"Slice index {slice_index} out of bounds for axis {axis} "
@@ -401,19 +491,22 @@ class VolumeService:
 
         # Extract slice using nibabel's array proxy
         # This avoids loading the full volume into memory
-        data_obj = nifti_img.dataobj
+        indexer: list[slice | int] = [slice(None)] * 3
+        indexer[slice_axis] = max_index - slice_index if slice_flip else slice_index
+        # A 4D file is shown at its first timepoint, as in load_volume_data()
+        indexer.extend([0] * (len(nifti_img.shape) - 3))
+        slice_data = np.asarray(nifti_img.dataobj[tuple(indexer)])
 
-        if axis == 0:
-            # Sagittal: slice along X axis -> returns YZ plane
-            slice_data = np.asarray(data_obj[slice_index, :, :])
-        elif axis == 1:
-            # Coronal: slice along Y axis -> returns XZ plane
-            slice_data = np.asarray(data_obj[:, slice_index, :])
-        else:  # axis == 2
-            # Axial: slice along Z axis -> returns XY plane
-            slice_data = np.asarray(data_obj[:, :, slice_index])
+        # The two remaining axes are still in storage order: put rows first, then
+        # make both run in the display direction
+        if row_axis > col_axis:
+            slice_data = slice_data.T
+        if row_flip:
+            slice_data = slice_data[::-1, :]
+        if col_flip:
+            slice_data = slice_data[:, ::-1]
 
-        return slice_data.astype(np.float32)
+        return np.ascontiguousarray(slice_data, dtype=np.float32)
 
     def read_slice_with_metadata(
         self,
@@ -424,37 +517,68 @@ class VolumeService:
         """
         Read a slice with additional metadata for rendering.
 
-        Returns the slice data along with position and orientation
-        information needed for proper display.
+        Returns the display-oriented slice (see read_slice) along with the
+        position and orientation information needed to show it.
 
         Args:
             file_path: Path to the NIfTI file.
             slice_index: Index of the slice to read.
-            axis: Axis perpendicular to the slice plane (0, 1, or 2).
+            axis: Anatomical axis perpendicular to the slice plane (0, 1, or 2).
 
         Returns:
             Tuple of (slice_array, metadata_dict) where metadata contains:
-            - shape: (height, width) of the slice
+            - shape: (rows, columns) of the slice, i.e. (height, width)
             - axis: which axis was sliced
             - axis_name: human-readable axis name
             - slice_index: the index that was read
             - total_slices: total slices along this axis
+            - orientation: anatomical letters at the (left, right, top, bottom) edges
         """
         slice_data = self.read_slice(file_path, slice_index, axis)
-
-        # Get volume info for metadata
-        nifti_img = nib.load(str(resolve_volume_path(file_path)))
-        shape = nifti_img.shape[:3]
 
         metadata = {
             "shape": slice_data.shape,
             "axis": axis,
             "axis_name": self.AXIS_NAMES.get(axis, "unknown"),
             "slice_index": slice_index,
-            "total_slices": shape[axis],
+            "total_slices": self.get_display_geometry(file_path).shape[axis],
+            "orientation": slice_edge_labels(axis),
         }
 
         return slice_data, metadata
+
+    def get_display_geometry(self, file_path: str) -> VolumeGeometry:
+        """
+        Get the geometry of a volume as the viewer navigates it, without loading data.
+
+        The axes are reordered and flipped to DISPLAY_VOLUME_AXCODES, so shape[axis]
+        is the number of slices read_slice() serves for that axis and spacing[axis]
+        the distance between them. Only the header is read.
+
+        Args:
+            file_path: Path to the NIfTI file.
+
+        Returns:
+            VolumeGeometry in display axis order (sagittal, coronal, axial).
+
+        Raises:
+            FileNotFoundError: If the file doesn't exist.
+            ValueError: If the affine does not define an orientation.
+        """
+        path = resolve_volume_path(file_path)
+
+        if not path.exists():
+            raise FileNotFoundError(f"Volume file not found: {file_path}")
+
+        nifti_img = nib.load(str(path))
+        shape = nifti_img.shape[:3]
+
+        transform = _orientation_transform(nifti_img.affine, DISPLAY_VOLUME_AXCODES)
+        display_shape = tuple(int(shape[a]) for a in np.argsort(transform[:, 0]))
+        # Affine of the reoriented voxel grid: display voxel -> stored voxel -> world
+        display_affine = nifti_img.affine @ nib.orientations.inv_ornt_aff(transform, shape)
+
+        return self._extract_geometry(display_affine, display_shape)
 
     # ==================== Full Volume Loading ====================
 
@@ -462,15 +586,17 @@ class VolumeService:
         """
         Load the entire volume data into memory.
 
-        WARNING: Per PITFALLS.md Pitfall 3, this can consume significant
-        memory for large volumes. Use read_slice() for slice-by-slice
-        access when possible.
+        The array is returned in file storage order. It is NOT reoriented to the
+        display convention that read_slice() uses.
+
+        WARNING: This can consume significant memory for large volumes.
+        Use read_slice() for slice-by-slice access when possible.
 
         Args:
             file_path: Path to the NIfTI file.
 
         Returns:
-            3D numpy array with volume data as float32.
+            3D numpy array with volume data as float32, in storage axis order.
         """
         path = resolve_volume_path(file_path)
 
@@ -499,7 +625,8 @@ class VolumeService:
             file_path: Path to the NIfTI file.
 
         Returns:
-            Tuple of (x, y, z) dimensions.
+            Tuple of (x, y, z) dimensions in file storage order. See
+            get_display_geometry() for the shape in display order.
         """
         nifti_img = nib.load(str(resolve_volume_path(file_path)))
         shape = nifti_img.shape[:3]
@@ -513,8 +640,10 @@ class VolumeService:
         """
         Validate that an image and segmentation volume are aligned.
 
-        Per PITFALLS.md Pitfall 5: Segmentation overlay must be
-        pixel-aligned with the underlying image.
+        The overlay is drawn voxel-for-voxel on the image, so both files must
+        share the same grid. Geometry is compared in storage order: files stored
+        in different orientations are reported as mismatched even if they cover
+        the same anatomy.
 
         Args:
             image_path: Path to the image NIfTI file.

@@ -1,8 +1,7 @@
 /**
  * LRU Slice Cache
  *
- * Per Phase 4A improvement: In-memory LRU cache for slice data
- * to avoid refetch on scroll.
+ * In-memory LRU cache for slice data to avoid refetch on scroll.
  *
  * Keeps raw slice data (not display-transformed) for up to 128 slices.
  */

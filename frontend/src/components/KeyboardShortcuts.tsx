@@ -8,11 +8,11 @@ import { useViewerStore } from '../store/viewer-store';
  * Mounted at app level to capture all key events.
  *
  * Shortcuts:
- * - ArrowUp/W: Previous slice
- * - ArrowDown/S: Next slice
+ * - ArrowUp/W: Next slice
+ * - ArrowDown/S: Previous slice
  * - Space: Toggle segmentation overlay
  * - R: Reset window/level
- * - 1-4: Toggle individual segments (ET, SNFH, NETC, RC)
+ * - 1-4: Toggle individual segments (1=NETC, 2=SNFH, 3=ET, 4=RC)
  * - +/=: Zoom in
  * - -: Zoom out
  * - 0: Reset zoom
@@ -69,7 +69,7 @@ export default function KeyboardShortcuts() {
         // Toggle individual segments
         case '1':
           e.preventDefault();
-          toggleSegment(1); // ET
+          toggleSegment(1); // NETC
           break;
 
         case '2':
@@ -79,7 +79,7 @@ export default function KeyboardShortcuts() {
 
         case '3':
           e.preventDefault();
-          toggleSegment(3); // NETC
+          toggleSegment(3); // ET
           break;
 
         case '4':

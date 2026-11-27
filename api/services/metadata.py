@@ -8,8 +8,7 @@ Provides async methods for creating, reading, updating, and deleting:
 - Volumes
 - Segmentation Labels
 
-Per VIEWER_ARCHITECTURE.md, this service handles all database operations
-for the metadata storage layer.
+This service handles all database operations for the metadata storage layer.
 
 Usage:
     from services.metadata import MetadataService
@@ -257,7 +256,8 @@ class MetadataService:
         """
         Get all studies for a patient with series information.
 
-        Per VIEWER_ARCHITECTURE.md API contract for GET /api/studies.
+        Builds the response of GET /api/studies. Volume shapes are the stored
+        array dimensions (file storage order), as recorded at upload.
 
         Args:
             patient_id: Patient identifier.
@@ -518,7 +518,9 @@ class MetadataService:
         """
         Get volume metadata in API response format.
 
-        Per VIEWER_ARCHITECTURE.md API contract for GET /api/volumes/{volume_id}/metadata.
+        Geometry comes from the database record and is in file storage order. The
+        volumes router replaces it with the display-oriented geometry read from
+        the file before answering GET /api/volumes/{volume_id}/metadata.
 
         Args:
             volume_id: Volume identifier.
@@ -558,7 +560,8 @@ class MetadataService:
                 volume.origin_y or 0.0,
                 volume.origin_z or 0.0,
             ],
-            direction_cosines=[1, 0, 0, 0, 1, 0, 0, 0, 1],  # Identity for NIfTI
+            # Not stored in the database; placeholder until read from the file
+            direction_cosines=[1, 0, 0, 0, 1, 0, 0, 0, 1],
             data_type=volume.data_type or "float32",
             min_value=min_val,
             max_value=max_val,
@@ -664,8 +667,6 @@ class MetadataService:
     ) -> Optional[SegmentationColormapResponse]:
         """
         Get colormap for a segmentation volume.
-
-        Per VIEWER_ARCHITECTURE.md API contract for GET /api/segmentations/{seg_id}/colormap.
 
         Args:
             segmentation_id: Segmentation volume ID.
