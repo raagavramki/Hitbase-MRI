@@ -390,7 +390,6 @@ def get_base_transforms(
         EnsureChannelFirstd(keys=all_keys),
         Orientationd(keys=all_keys, 
                      axcodes="RAS", 
-                    #  labels=(('L', 'R'), ('P', 'A'), ('I', 'S'))
                      labels=None
                      )
     ]

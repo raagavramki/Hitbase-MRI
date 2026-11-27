@@ -5,8 +5,6 @@ This module contains loss functions for medical image segmentation:
 - CombinedLoss: Dice + Cross-Entropy loss
 - create_loss_function(): Factory for creating loss functions
 - compute_class_weights(): Compute class weights for imbalanced data
-
-Extracted from utils.py as part of the refactoring to improve modularity.
 """
 
 import torch

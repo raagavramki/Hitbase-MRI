@@ -6,8 +6,6 @@ This module contains helper functions for logging and monitoring:
 - Time formatting
 - Checkpoint saving and loading
 - Metrics serialization to JSON
-
-Extracted from utils.py as part of the refactoring to improve modularity.
 """
 
 import os

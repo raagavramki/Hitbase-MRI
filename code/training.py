@@ -304,11 +304,6 @@ class Trainer:
                 pbar.set_postfix({"dice": f"{dice_batch:.4f}"})
         
         # Aggregate metrics
-        # avg_val_loss = val_loss / len(val_loader)
-        # dice_score = self.metrics_calc.dice_metric.aggregate().item()
-        # self.metrics_calc.reset()
-
-        # Aggregate metrics
         avg_val_loss = val_loss / len(val_loader)
 
         # Handle MONAI's (metric_tensor, not_nans_tensor) return
@@ -422,10 +417,7 @@ class Trainer:
             # Train for one epoch
             train_metrics = self.train_epoch(train_loader, epoch)
             
-            # # Validation
-            # if (epoch + 1) % val_interval == 0:
-            #     val_metrics = self.validate(val_loader, epoch, early_stopping=early_stopping)
-            
+            # Validation
             if (epoch + 1) % val_interval == 0:
                 # Decide if we compute HD95 this validation epoch
                 if self.hd95_epoch_interval is None or self.hd95_epoch_interval <= 0:

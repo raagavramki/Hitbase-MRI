@@ -4,8 +4,6 @@ Metrics Module for BraTS 2024 Brain Tumor Segmentation
 This module contains metrics calculation utilities for medical image segmentation:
 - MetricsCalculator: Unified interface for Dice and Hausdorff metrics
 - Post-processing utilities for segmentation predictions
-
-Extracted from utils.py as part of the refactoring to improve modularity.
 """
 
 from typing import Any
