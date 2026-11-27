@@ -1,14 +1,14 @@
-# Project History
+# Project history
 
 A dated record of what was built in Hitbase-MRI, what worked, and what did not.
 
 Two kinds of statement are kept apart in this document:
 
-- **Results from 2025.** Every training number comes from files tracked in this
+- Results from 2025. Every training number comes from files tracked in this
   repository: the terminal logs under `code/outputs/` and
   `code/checkpoints/data_aug3/training_history.csv`. Values are quoted to the four decimal
   places the logs print. Nothing was recomputed afterwards.
-- **Corrections from 2026.** The audit of 2026-11-26 (phase 8) and the release preparation
+- Corrections from 2026. The audit of 2026-11-26 (phase 8) and the release preparation
   of 2026-11-27 (section "Corrections") found and fixed errors in the code around the
   model. They do not change any training number. Where a correction changes how an earlier
   statement should be read, that statement points to it.
@@ -64,7 +64,7 @@ not maintained.
 
 ---
 
-## Phase 0 - Data exploration (2025-10-11)
+## Phase 0: Data exploration (2025-10-11)
 
 Commits: `3b861b5` .. `88909ee`.
 
@@ -81,7 +81,7 @@ Commits: `3b861b5` .. `88909ee`.
   (`code/unet-smoke.ipynb`, added in `ffc73f7`). Notebook outputs and the smoke-test
   weights are not in the repository.
 
-## Phase 1 - Training pipeline (2025-11-06 to 2025-11-07)
+## Phase 1: Training pipeline (2025-11-06 to 2025-11-07)
 
 Commits: `ffc73f7` training scripts, `5827ef2` retraining / refactor.
 
@@ -117,13 +117,13 @@ Commits: `ffc73f7` training scripts, `5827ef2` retraining / refactor.
 Both recorded runs trained on a single NVIDIA H100 80 GB server. The GPU model,
 CPU count and UTC timestamps are in the terminal logs; the provider is not recorded.
 
-## Phase 2 - Baseline runs (2025-11-06 to 2025-11-07)
+## Phase 2: Baseline runs (2025-11-06 to 2025-11-07)
 
 ### Base run 1
 
 - Source: `code/outputs/log_baserun1.txt` (62 lines; only epochs 1-6 survive). Its
   configuration was not recorded.
-- Best validation Dice in the surviving log: **0.4838 at epoch 6**. The rest of the run
+- Best validation Dice in the surviving log: 0.4838 at epoch 6. The rest of the run
   was not preserved, so it is reported only as evidence that the pipeline learns.
 
 ### base_run2
@@ -133,9 +133,9 @@ CPU count and UTC timestamps are in the terminal logs; the provider is not recor
   delta 0.001, epoch budget 300. These are the defaults committed in `5827ef2`. The
   defaults were later changed to the data_aug3 settings, so `--config base` in the current
   code no longer reproduces this run.
-- Started 2025-11-06 19:07 UTC, stopped by early stopping after **107 epochs**
+- Started 2025-11-06 19:07 UTC, stopped by early stopping after 107 epochs
   (6 h 26 min, about 3.6 min per epoch).
-- Best validation Dice **0.6597 at epoch 82**; final 0.6238. Source:
+- Best validation Dice 0.6597 at epoch 82; final 0.6238. Source:
   `code/outputs/base_run2/terminal_log.txt`. The run's `training_history.csv` is not
   tracked; the author's local copy agrees with the log on all 107 epochs to 4 decimal
   places.
@@ -144,7 +144,7 @@ CPU count and UTC timestamps are in the terminal logs; the provider is not recor
 - The pipeline then predicted masks for the 188 unlabelled `validation_data` scans
   (phase 4).
 
-## Phase 3 - Augmented run and HD95 (2025-11-19 to 2025-11-20)
+## Phase 3: Augmented run and HD95 (2025-11-19 to 2025-11-20)
 
 Commits: `d453e56` use hd95 again, `49a8ad5` improved inference metrics. The
 configuration printed in the data_aug3 log (ROI 128, augmentation on, HD95 settings)
@@ -165,9 +165,9 @@ validation scans only (`hd95_epoch_interval=15`, `hd95_max_batches=8`).
 - Configuration, as printed in the log: light augmentation plus Gaussian noise (p=0.2),
   Gaussian smoothing (p=0.2) and contrast adjustment (p=0.3, gamma 0.7-1.5); ROI
   128 x 128 x 128; early-stopping min delta 0.0001; epoch budget 250.
-- Started 2025-11-19 16:33 UTC, stopped by early stopping after **99 epochs**
+- Started 2025-11-19 16:33 UTC, stopped by early stopping after 99 epochs
   (12 h 5 min, about 7.3 min per epoch).
-- Best validation Dice **0.7775 at epoch 74**; final 0.7604. The checkpoint of that epoch
+- Best validation Dice 0.7775 at epoch 74; final 0.7604. The checkpoint of that epoch
   is `best_model.pth` (754 MB, sha256
   `938c92c0dea7a14bdfba4b1fb10a9fdf74776ca5afdf4007af059a141a9399cd`). It is not
   published; see `LIMITATIONS.md`.
@@ -191,33 +191,33 @@ validation scans only (`hd95_epoch_interval=15`, `hd95_max_batches=8`).
 
 ### What did not / caveats
 
-- **How validation Dice is averaged.** `DiceMetric(include_background=False)` with MONAI's
+- How validation Dice is averaged. `DiceMetric(include_background=False)` with MONAI's
   default `ignore_empty=True` is applied to the argmax prediction of one random crop per
   scan. Per scan, Dice is averaged over only those of the four labels that are present in
   the crop's reference mask, so predicting a label that is absent from the crop is not
   penalised, and a crop without any labelled voxel is left out. The per-scan values are
   then averaged over the validation scans. Because the crops are random, the value has
   sampling noise from epoch to epoch, and "best" is the maximum of a noisy series.
-- **Not BraTS scores.** This is not the official region-wise (whole tumour, tumour core,
+- Not BraTS scores. This is not the official region-wise (whole tumour, tumour core,
   enhancing tissue) or lesion-wise BraTS metric, so it cannot be compared with challenge
   leaderboards. Full-volume Dice per case was never part of the reported results.
-- **The two runs are not like-for-like.** base_run2 was validated on random 96-cubed
+- The two runs are not like-for-like. base_run2 was validated on random 96-cubed
   crops and data_aug3 on random 128-cubed crops. The difference between 0.6597 and 0.7775
   mixes augmentation, training ROI and validation crop size. Each configuration was run
   once, so run-to-run variance is unknown.
-- **Split is per scan, not per patient.** Follow-up scans of the same patient can be in
+- Split is per scan, not per patient. Follow-up scans of the same patient can be in
   both training and validation. Re-creating the split from file names
-  (`tools/report_results.py`, no model run) shows that **276 of the 325 validation scans
-  (85%) belong to a patient who also has a scan in training**; 49 scans from 38 patients
+  (`tools/report_results.py`, no model run) shows that 276 of the 325 validation scans
+  (85%) belong to a patient who also has a scan in training; 49 scans from 38 patients
   are patient-disjoint. Validation Dice is therefore optimistic about generalisation to
   new patients. Per-scan list: `docs/results/split_audit.csv`.
-- **No held-out labelled test set.** The only scores are the validation numbers logged
+- No held-out labelled test set. The only scores are the validation numbers logged
   during training. The official `validation_data` has no public labels.
-- **HD95 aggregation.** `MetricsCalculator.__call__` (`code/metrics.py`) aggregates the
+- HD95 aggregation. `MetricsCalculator.__call__` (`code/metrics.py`) aggregates the
   Hausdorff metric cumulatively without a reset between scans, and `Trainer.validate`
   (`code/training.py`) averages those running means. The logged value is a mean of
   cumulative means in which the first scan carries about a third of the weight.
-- **HD95 CSV bug.** `training_history.csv` for data_aug3 has six `val_hausdorff` values in
+- HD95 CSV bug. `training_history.csv` for data_aug3 has six `val_hausdorff` values in
   rows 1-6. They are the epoch 15, 30, ..., 90 values above, written into the wrong rows
   because the HD95 list is shorter than the epoch list. The terminal log is the correct
   source.
@@ -225,7 +225,7 @@ validation scans only (`hd95_epoch_interval=15`, `hd95_max_batches=8`).
   scheduled at epoch 74 and no log contains this value. It is unverified and is not used
   anywhere.
 
-## Phase 4 - Inference (2025-11-19 to 2025-11-22)
+## Phase 4: Inference (2025-11-19 to 2025-11-22)
 
 Commits: `49a8ad5`, `a99fdb8` masks overlay, `e844d5e` no space inference.
 
@@ -235,15 +235,15 @@ Commits: `49a8ad5`, `a99fdb8` masks overlay, `e844d5e` no space inference.
 - Both pipeline runs predicted the 188 unlabelled `validation_data` scans with test-time
   augmentation enabled (recorded at the end of the two terminal logs). The masks are
   BraTS-derived and are not part of this repository.
-- **Mirrored masks.** At the time the output was described as aligned to the input affine.
+- Mirrored masks. At the time the output was described as aligned to the input affine.
   It was not: every mask saved by `code/inference.py` before 2026-11-27 is mirrored
   left-right, and the per-subject Dice it wrote was invalid. See Corrections, item 1.
 - `code/inference/nospace/metrics.csv` (in the history from `d1fab39` until it was removed
   in `461e11d`) reports Dice 0.9997 for one scan, `BraTS-GLI-02095-101`. That scan is in
   `validation_data` and has no ground truth, so the value compares the prediction with a
-  previously generated mask, not with a label. **It is not a valid result.**
+  previously generated mask, not with a label. It is not a valid result.
 - `code/seg_overlay.ipynb` renders matplotlib overlays of predictions on MRI slices.
-- **Post-processing bug.** `inference.py` applies `post_process_predictions`
+- Post-processing bug. `inference.py` applies `post_process_predictions`
   (`code/metrics.py`) by default. It was written for the older BraTS convention in which
   label 4 was enhancing tumour: if the whole prediction had fewer than 200 voxels of label
   4, they were relabelled to 1. In BraTS 2024 label 4 is the resection cavity, so small
@@ -257,7 +257,7 @@ Commits: `49a8ad5`, `a99fdb8` masks overlay, `e844d5e` no space inference.
   implemented. `inference.py` computes only a mean Dice over the labels present in the
   prediction or the label map (`compute_multiclass_dice`).
 
-## Phase 5 - PACS bridge: Orthanc + OHIF (2025-11-06 to 2025-11-22)
+## Phase 5: PACS bridge, Orthanc + OHIF (2025-11-06 to 2025-11-22)
 
 Commits: `e88efdc` Docker image for PACS and OHIF, `d38cc81`, `d80b96a`, `1fae483`,
 `afbd38c`, `5ff3edf` overlay finally pushed, `d1fab39` fixed OHIF and Orthanc for overlay.
@@ -296,7 +296,7 @@ container having been removed. The Orthanc image ships its own OHIF v3 plugin
 (with MPR and 3D layouts) at `http://localhost:8042/ohif/`, plus VolView and the Stone web
 viewer, so the multi-planar and 3D views of that period came from these built-in plugins.
 
-## Phase 6 - Cloud deployment on GCP (2025-11-25 to 2025-12-19)
+## Phase 6: Cloud deployment on GCP (2025-11-25 to 2025-12-19)
 
 The serving-side work is on side branches that fork from `main` at `277f444`
 (2025-11-25) and form one chain: `gcp-deploy` (`85b8160` .. `1db4552`), `gcp-deploy-all`
@@ -326,7 +326,7 @@ The serving-side work is on side branches that fork from `main` at `277f444`
 The side branches predate the GCS and Vertex training files on `main` and all fixes made
 in 2026 (label mapping, mask orientation, DICOM geometry), and they are not maintained.
 
-## Phase 7 - Custom viewer (2026-01-20 to 2026-01-21)
+## Phase 7: Custom viewer (2026-01-20 to 2026-01-21)
 
 Commits on `main` (the `viewer` branch points at the same history): `414f5a4`,
 `4de3f9e`, `f707d90` custom work, `1b95952` front on React + DICOM bridge, plus work
@@ -346,9 +346,9 @@ Motivation: a viewer under full control, without depending on OHIF and Orthanc.
 - As built, the viewer drew slices in file storage order under fixed orientation letters
   that did not match them. See Corrections, item 4.
 
-## Phase 8 - Audit and cleanup (2026-11-26)
+## Phase 8: Audit and cleanup (2026-11-26)
 
-- **Label mapping fixed** (`dd136db`). The DICOM SEG converter, the SQLite default
+- Label mapping fixed (`dd136db`). The DICOM SEG converter, the SQLite default
   labels, the API schema examples and the React legend all used `1 = ET, 3 = NETC`. A
   one-off check on 15 ground-truth scans (script not in the repository) gave a mean t1c
   intensity of +2.11 SD above normal brain for label 3 (enhancing) and -0.26 SD for
@@ -356,29 +356,29 @@ Motivation: a viewer under full control, without depending on OHIF and Orthanc.
   All four places were corrected, keeping the class colours (NETC green, SNFH yellow, ET
   red, RC blue). Training and inference were not affected: they work on label indices,
   not names.
-- **Dependencies.** `api/requirements.txt` pinned `highdicom 0.22`, which uses
+- Dependencies. `api/requirements.txt` pinned `highdicom 0.22`, which uses
   `np.float_`; NumPy 2 removed it, so SEG creation failed on fresh installs. A
   `numpy<2.0` pin (`265fa05`) was replaced the same day by `highdicom>=0.23` with support
   for pydicom 2.4 to 3 (`1a867b0`); there is no NumPy pin now. `sqlalchemy[asyncio]` 2.0
   and `aiosqlite`, which the custom viewer's database needs, had never been listed and
   were added.
-- **Results report.** `tools/report_results.py` rebuilds the results table, training
+- Results report. `tools/report_results.py` rebuilds the results table, training
   curves, HD95 table and split audit from the existing logs (CPU only, no model loaded).
   Output: `docs/results/`, `docs/img/`.
-- **Inference post-processing fixed** (`a1223d6`). The small-region rule now targets ET
+- Inference post-processing fixed (`a1223d6`). The small-region rule now targets ET
   (label 3) instead of label 4 (RC); see phase 4.
-- **PACS** (`dd136db`, `e933141`). SOPInstanceUIDs are now deterministic, so re-uploading
+- PACS (`dd136db`, `e933141`). SOPInstanceUIDs are now deterministic, so re-uploading
   a scan no longer duplicates it. Orthanc's storage now lives in the mounted
   `pacs-bridge/orthanc-db/`; before, it lived inside the container and was lost whenever
   the container was recreated. The Orthanc image was pinned to
   `jodogne/orthanc-plugins:1.12.9`, the standalone OHIF container was removed, and the
   patient picker opens Orthanc's built-in OHIF v3.
-- **macOS / Linux setup** (`461e11d`, `5790b0e`, `450e290`). The Windows `.bat` scripts
+- macOS / Linux setup (`461e11d`, `5790b0e`, `450e290`). The Windows `.bat` scripts
   were replaced by a `Makefile` backed by `scripts/*.sh`, and `tools/push_to_pacs.py`
   loads a case or a predicted mask into Orthanc. GCP files moved to `deploy/gcp/`,
   training requirements to `code/requirements.txt`. The frontend's TypeScript errors were
   fixed.
-- **Repository hygiene.** Local tool folders and `node_modules/` ignored; the predicted
+- Repository hygiene. Local tool folders and `node_modules/` ignored; the predicted
   masks under `code/inference/` untracked (`f56d70b`).
 
 ## Corrections (2026-11-27)
@@ -389,20 +389,20 @@ repeats the geometry checks on synthetic volumes without any data.
 
 ### 1. Saved prediction masks were mirrored left-right
 
-- **What was wrong.** Preprocessing reorients every scan to RAS
+- What was wrong. Preprocessing reorients every scan to RAS
   (`Orientationd(axcodes="RAS")` in `code/data_handling.py`). BraTS 2024 files are stored
   in LAS. `code/inference.py` wrote the RAS-ordered prediction with the original LAS
   affine, which mirrors the mask left-right.
-- **What is affected.** Every mask saved by `code/inference.py` before the fix, including
+- What is affected. Every mask saved by `code/inference.py` before the fix, including
   the 2025 masks of phase 4 and anything displayed from them. The optional per-subject
   Dice that `inference.py` wrote to `metrics.csv` compared an RAS-ordered prediction with
   the LAS-ordered label, so those values were invalid; they are not among the reported
   results.
-- **What is not affected.** Training and validation Dice: image and label are reoriented
+- What is not affected. Training and validation Dice: image and label are reoriented
   together in the training pipeline.
-- **Fix.** `reorient_to_reference` in `code/inference.py` maps the prediction back to the
+- Fix. `reorient_to_reference` in `code/inference.py` maps the prediction back to the
   voxel order of the scan on disk before it is saved or scored. No resampling is involved.
-- **Evidence.**
+- Evidence.
   1. `tools/check_geometry.py`: round trip against MONAI's own `Orientation` transform
      for volumes stored as RAS, LAS, LPS, PSR and ILA.
   2. Fresh inference on `BraTS-GLI-00005-100` with the data_aug3 checkpoint: mean Dice
@@ -420,22 +420,22 @@ repeats the geometry checks on synthetic volumes without any data.
      transform for every mask (median 0.15 as saved, 1.69 after; smallest per-mask gain
      0.49), and mean z-scored T1c inside predicted ET is higher for all 539 masks with
      at least 50 ET voxels (median 0.10 as saved, 1.65 after).
-- **Existing masks.** The 2025 masks are local files and were never part of the public
+- Existing masks. The 2025 masks are local files and were never part of the public
   repository. Corrected copies were written next to them only where the check above
   established the transform (all 571); the original files were left unchanged.
 
 ### 2. DICOM geometry tags did not describe the pixels
 
-- **What was wrong.** `api/dicom_converter.py` wrote NIfTI direction vectors (RAS) into
+- What was wrong. `api/dicom_converter.py` wrote NIfTI direction vectors (RAS) into
   DICOM tags (LPS) without conversion and swapped the row and column direction cosines.
   ImageOrientationPatient and ImagePositionPatient therefore did not describe the pixel
   data: slices appeared rotated and the orientation markers were wrong. MR and SEG were
   wrong in the same way, so overlays still lined up and the problem went unnoticed.
-- **Fix.** `axial_frames_and_geometry` reorients every volume to the closest RAS voxel
+- Fix. `axial_frames_and_geometry` reorients every volume to the closest RAS voxel
   order from its own affine and writes standard axial slices: columns toward patient
   Left, rows toward Posterior, slices Inferior to Superior. MR series and SEG use the same
   function.
-- **Evidence.** `tools/check_geometry.py` (`make check`) finds voxel-exact agreement of
+- Evidence. `tools/check_geometry.py` (`make check`) finds voxel-exact agreement of
   position and value between NIfTI and DICOM MR, and between the NIfTI mask and the DICOM
   SEG frames, for synthetic volumes stored as RAS, LAS, LPS, PSR and ILA, each also with
   an 8 degree oblique affine, and for one real case (`BraTS-GLI-00005-100`, four
@@ -446,11 +446,11 @@ repeats the geometry checks on synthetic volumes without any data.
 
 ### 3. DICOM SEG content
 
-- **Before.** One binary SEG file per class. Every object, ground truth included, was
+- Before. One binary SEG file per class. Every object, ground truth included, was
   stamped algorithm type AUTOMATIC, algorithm name "Swin-UNETR" and manufacturer
   "BraTS AI", with property type "Neoplasm" under code values that do not match their
   meanings (DCM 126105; SCT 86049000).
-- **Now.** One SEG object per mask source, with one segment per class present:
+- Now. One SEG object per mask source, with one segment per class present:
 
   | | Ground truth | Model output |
   |---|---|---|
@@ -469,16 +469,16 @@ repeats the geometry checks on synthetic volumes without any data.
 
 ### 4. Custom viewer orientation
 
-- **What was wrong.** The React viewer drew raw array slices and printed fixed L/R/A/P
+- What was wrong. The React viewer drew raw array slices and printed fixed L/R/A/P
   letters that did not match them. A duplicate key handler moved two slices per key press.
-- **Fix.** The API orients slices from each volume's affine (`DISPLAY_AXCODES` in
+- Fix. The API orients slices from each volume's affine (`DISPLAY_AXCODES` in
   `api/services/volume_service.py`), sends the edge letters in the `X-Slice-Orientation`
   response header, and the frontend draws what it receives. `GET
   /api/volumes/{id}/metadata` reports shape and spacing in display order [sagittal,
   coronal, axial]. The conventions are in `VIEWER_AND_PACS.md`. Uploads can label the
   mask's origin (`segmentation_description`), shown in the overlay panel. The duplicate
   key handler was removed.
-- **Evidence.** 1,675 synthetic checks (six stored orientations, marker position, an LAS
+- Evidence. 1,675 synthetic checks (six stored orientations, marker position, an LAS
   image with RAS and PSR mask overlays, the HTTP layer) and a visual check in a browser
   on a real case. These checks were run during release preparation and are not part of
   `make check`.
@@ -504,14 +504,14 @@ prediction is included when `predictions/masks/<case>_seg.nii.gz` exists.
 
 ### Other release-preparation changes
 
-- **Patient page.** `main` still served the first, single-list patient selector. The
+- Patient page. `main` still served the first, single-list patient selector. The
   "BraTS DICOM Console" page built in late November and early December 2025 (last
   version in `bd38aed` on `gcp-deploy-all`) was restored as `api/static/index.html` and
   pointed at the local API: Training / Validation switch, search, per-case mask
   availability and OHIF launch. Emoji and status glyphs were removed from the pages and
   from console output, and the developer-tools overlay from the custom viewer.
 
-- **Demonstration set.** `make demo` (`tools/demo.py`, `tools/demo_cases.txt`) loads ten
+- Demonstration set. `make demo` (`tools/demo.py`, `tools/demo_cases.txt`) loads ten
   first-timepoint scans from ten patients, drawn from the 49 validation-split scans (38
   patients) whose patient has no scan in the training split. They were chosen by
   farthest-point sampling over ground-truth features only (per-class volumes, class
@@ -519,17 +519,17 @@ prediction is included when `predictions/masks/<case>_seg.nii.gz` exists.
   consulted. The scans, masks and any screenshots are not redistributed. The loader
   runs no model unless a checkpoint is passed explicitly; during release preparation
   the ten cases were loaded with ground truth, two of them also with a prediction.
-- **Setup.** `environment.yml` creates the `hitbase` conda environment (Python 3.12).
+- Setup. `environment.yml` creates the `hitbase` conda environment (Python 3.12).
   `code/requirements.txt` has version bounds and lists `einops`, which MONAI's SwinUNETR
   needs and the previous file omitted. wandb is optional (`--no_wandb`, or leave it
   uninstalled; `WANDB_MODE` is honoured). `code/run.sh` prints the settings it uses and
   fails when training fails. `make report` works on a clone without data, and `make check`
   runs the geometry check with no data.
-- **Not published.** Trained weights are withheld pending clarification of the BraTS
+- Not published. Trained weights are withheld pending clarification of the BraTS
   redistribution terms, and no BraTS data is included. Reproducing the results requires
   BraTS 2024 GLI from Synapse under its data use agreement.
-- **Removed.** About 180 lines of commented-out old functions in `code/inference.py`,
+- Removed. About 180 lines of commented-out old functions in `code/inference.py`,
   dead commented blocks in `code/training.py`, `api/test_setup.py`, and three unused
   frontend packages (Cornerstone core and tools, framer-motion).
-- **Vertex AI config.** `deploy/gcp/vertex_ai_config.yaml` passed three flags that
+- Vertex AI config. `deploy/gcp/vertex_ai_config.yaml` passed three flags that
   `code/train.py` never defined; they were removed (see `GCP_DEPLOYMENT.md`).

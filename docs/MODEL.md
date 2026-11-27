@@ -25,11 +25,11 @@ Input (B, 4, 128, 128, 128)          t1n, t1c, t2w, t2f stacked as channels
 
 - MONAI defaults are used for everything `models.py` does not set: two Swin blocks per
   stage, 3 / 6 / 12 / 24 attention heads, window size 7, instance normalisation.
-- **Shifted-window self-attention** mixes context within local 3D windows and, by shifting
+- Shifted-window self-attention mixes context within local 3D windows and, by shifting
   the windows between blocks, across them, at a cost that grows linearly with volume size
   rather than quadratically.
-- **Skip connections** carry encoder features at each resolution to the decoder.
-- **Multi-modal input**: the four sequences are stacked as input channels and combined
+- Skip connections carry encoder features at each resolution to the decoder.
+- Multi-modal input: the four sequences are stacked as input channels and combined
   from the first layer on.
 
 Parameters: 62,192,039 (`feature_size=48`, 4 input channels, 5 output classes). Dropout

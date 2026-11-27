@@ -15,7 +15,7 @@ must not be used for diagnosis or treatment.
 |---|---|
 | Oct 2025 | Data exploration, first 3D U-Net smoke test |
 | Nov 2025 | Training pipeline, baseline and augmented SwinUNETR runs, inference, Orthanc + OHIF bridge |
-| Nov - Dec 2025 | Cloud deployment experiments and the patient console (side branches) |
+| Nov to Dec 2025 | Cloud deployment experiments and the patient console (side branches) |
 | Jan 2026 | Custom React + FastAPI viewer |
 | Nov 2026 | Consolidation, correctness audit and documentation for this public release |
 
@@ -35,27 +35,25 @@ commit of the original development period.
 
 ## My contributions and use of AI assistance
 
-**Model training and experiments.** I led the training and experimentation for the
-segmentation pipeline and ran every experiment myself: model configuration and size,
-learning rate and schedule, augmentation, ROI size, and what each change did to
-validation Dice. I also adapted the pipeline to the server it ran on, including the
-data-loading configuration and worker counts, after hitting file-handle limits and
-container crashes. I recorded what worked and what did not in
-[docs/HISTORY.md](docs/HISTORY.md). I used AI assistance here mainly for debugging and for
-experiment boilerplate.
+I led the model training and ran every experiment myself. I changed the model
+configuration and size, the learning rate and schedule, the augmentation and the ROI
+size, and tracked what each change did to validation Dice. The pipeline also had to be
+adapted to the server it ran on: I reworked the data-loading configuration and worker
+counts after hitting file-handle limits and container crashes. What worked and what did
+not is written up in [docs/HISTORY.md](docs/HISTORY.md). In this part I used AI assistance
+mainly for debugging and for experiment boilerplate.
 
-**PACS integration.** This was the part I was learning as I went. I used AI assistance to
+The PACS integration was the part I was learning as I went. I used AI assistance to
 scaffold the Orthanc integration and the bridge between the segmentation pipeline and the
 viewer. To get predicted masks to overlay their scans I read about medical image
-coordinate systems and alignment and changed parts of the implementation based on that.
+coordinate systems and alignment, and changed parts of the implementation based on that.
 
-**Consolidation, audit and release preparation (November 2026).** The repository
-clean-up, a correctness audit and the preparation of this public version were
-AI-assisted. That audit found and fixed two orientation errors that my earlier work had
-missed (saved masks mirrored left-right, and DICOM geometry tags that did not describe the
-pixels), and added the numerical check now in `tools/check_geometry.py`. These fixes are
-listed, with dates, under "Corrections" in [docs/HISTORY.md](docs/HISTORY.md), separately
-from the 2025 training results, which are unchanged.
+The November 2026 clean-up, correctness audit and preparation of this public version
+were AI-assisted. The audit found and fixed two orientation errors my earlier work had
+missed: saved masks were mirrored left-right, and the DICOM geometry tags did not
+describe the pixels. It also added the numerical check in `tools/check_geometry.py`.
+These fixes are listed with dates under "Corrections" in
+[docs/HISTORY.md](docs/HISTORY.md). The 2025 training results are unchanged.
 
 ## Architecture
 
@@ -73,16 +71,16 @@ flowchart LR
     G --> H[React viewer<br/>axial slices + overlay]
 ```
 
-- **Model** (`code/`): MONAI SwinUNETR, 4 input channels, 5 output classes,
+- Model (`code/`): MONAI SwinUNETR, 4 input channels, 5 output classes,
   `feature_size=48` (62.2 M parameters), no pretrained weights. Dice + cross-entropy
   loss, AdamW, cosine schedule with warm-up, mixed precision, sliding-window inference.
   Details in [docs/MODEL.md](docs/MODEL.md) and [docs/TRAINING.md](docs/TRAINING.md).
-- **DICOM bridge** (`api/dicom_converter.py`): each volume is reoriented from its own
+- DICOM bridge (`api/dicom_converter.py`): each volume is reoriented from its own
   affine and written as standard axial DICOM in patient (LPS) coordinates. Ground truth
   and model output become two separate DICOM SEG series with different descriptions,
   segment labels and algorithm type, so they cannot be mistaken for each other.
-- **Viewers**: OHIF, served by Orthanc, for MPR and 3D; a custom React viewer for quick
-  axial review with per-class overlay toggles. A patient picker lists every case under
+- Viewers: OHIF, served by Orthanc, for MPR and 3D, and a custom React viewer for quick
+  axial review with per-class overlay toggles. A patient console lists every case under
   `data/` and converts it on demand.
 
 ## Results
@@ -95,25 +93,25 @@ flowchart LR
 | Run | Setup | Epochs (early stop) | Best validation Dice |
 |---|---|---|---|
 | base_run2 | light augmentation, 96-cubed ROI | 107 | 0.6597 (epoch 82) |
-| data_aug3 | + noise / smoothing / contrast, 128-cubed ROI | 99 | **0.7775** (epoch 74) |
+| data_aug3 | + noise / smoothing / contrast, 128-cubed ROI | 99 | 0.7775 (epoch 74) |
 
 These are the numbers recorded in the 2025 training logs kept in this repository
 (`code/outputs/`); `make report` rebuilds the tables and figures from them.
 
 How to read them:
 
-- **Data.** 1,621 labelled scans, split per scan into 1,296 for training and 325 for
+- The data are 1,621 labelled scans, split per scan into 1,296 for training and 325 for
   validation (seed 42).
-- **Dice** is computed on one random ROI crop per validation scan and averaged over the
+- Dice is computed on one random ROI crop per validation scan and averaged over the
   BraTS 2024 labels (NETC, SNFH, ET, RC) that are present in that crop's reference mask.
   It is not the official BraTS region-wise or lesion-wise score and cannot be compared
   with challenge leaderboards.
-- **Patient overlap.** The split is per scan, not per patient: 276 of the 325 validation
-  scans (85%) come from patients who also have a scan in training, so the numbers are
-  optimistic for unseen patients. There is no separate labelled test set.
-- **The two runs differ in more than augmentation** (ROI size and validation crop size
+- The split is per scan, so patients overlap: 276 of the 325 validation scans (85%) come
+  from patients who also have a scan in training, and the numbers are optimistic for
+  unseen patients. There is no separate labelled test set.
+- The two runs differ in more than augmentation (ROI size and validation crop size
   changed too), so the gain cannot be attributed to one factor.
-- **HD95** for data_aug3 was logged every 15 epochs on 8 validation crops: 7.34, 6.92,
+- HD95 for data_aug3 was logged every 15 epochs on 8 validation crops: 7.34, 6.92,
   18.59, 4.55, 2.80 and 4.94 mm at epochs 15 to 90. With so few crops, and the way the
   running mean is formed, it is a rough trend indicator only.
 
@@ -140,24 +138,28 @@ The full record is in [docs/LIMITATIONS.md](docs/LIMITATIONS.md). The main point
 
 ## What I learned
 
-- **Data loading was the first bottleneck.** On the training server, caching the dataset
-  ran out of file handles and pinned memory crashed the container. Getting a stable,
-  reasonably fast configuration took more iterations than the model code.
-- **Stronger augmentation with a larger ROI gave the largest gain I measured**, but I
-  changed several things between the two runs. I would now change one factor at a time
-  and repeat runs with different seeds.
-- **How the evaluation is set up matters as much as the model.** A per-scan split on
-  longitudinal data leaks patients between training and validation, and a metric on
-  random crops is not the benchmark metric. A patient-level split and full-volume BraTS
-  metrics are the first things I would redo.
-- **Orientation errors can be invisible.** NIfTI and DICOM use different patient
-  coordinate conventions. While the scan and the mask were wrong in the same way, the
-  overlay looked right. Only a numerical comparison against the affine showed the
-  problem, which is why that check is now part of the repository.
+Data loading was the first bottleneck. On the training server, caching the dataset ran
+out of file handles and pinned memory crashed the container, and getting a stable,
+reasonably fast configuration took more iterations than the model code did.
+
+Stronger augmentation with a larger ROI gave the largest gain I measured, but I changed
+several things between the two runs. I would now change one factor at a time and repeat
+runs with different seeds.
+
+I underestimated the evaluation setup. A per-scan split on longitudinal data leaks
+patients between training and validation, and Dice on random crops is a different
+quantity from the benchmark metric. A patient-level split and full-volume BraTS metrics
+are the first things I would redo.
+
+I also learned that an orientation error can go unnoticed for a long time. NIfTI and
+DICOM use different patient coordinate conventions, and while the scan and the mask were
+wrong in the same way the overlay looked right. The problem showed up when the DICOM
+positions were compared numerically against the affine, and that check is now in the
+repository.
 
 ## Data and model weights
 
-**Data.** This project uses the BraTS 2024 adult glioma post-treatment dataset
+This project uses the BraTS 2024 adult glioma post-treatment dataset
 (BraTS-GLI), obtained through [Synapse](https://www.synapse.org/Synapse:syn53708249)
 under the challenge's data use terms. No scans, masks or images derived from them are
 included in this repository or its history. To obtain the data, create a Synapse account,
@@ -175,7 +177,7 @@ Segmentation (BraTS) Challenge: Glioma Segmentation on Post-treatment MRI*
 (arXiv:2405.18368); Baid et al., 2021 (arXiv:2107.02314); Menze et al., *IEEE TMI* 2015;
 Bakas et al., *Scientific Data* 2017.
 
-**Model weights.** Trained checkpoints are withheld until I have clarified whether the
+Trained checkpoints are withheld until I have clarified whether the
 BraTS terms permit redistributing models trained on the data. If you want to reproduce
 the work or discuss access, contact me through my GitHub profile; anything shared will be
 subject to the applicable data use terms.
@@ -235,10 +237,10 @@ input scan; the picker and `make push` pick them up from there. See
 
 | Value | Region | Colour |
 |---|---|---|
-| 1 | NETC - non-enhancing tumour core | green |
-| 2 | SNFH - surrounding non-enhancing FLAIR hyperintensity | yellow |
-| 3 | ET - enhancing tissue | red |
-| 4 | RC - resection cavity | blue |
+| 1 | NETC: non-enhancing tumour core | green |
+| 2 | SNFH: surrounding non-enhancing FLAIR hyperintensity | yellow |
+| 3 | ET: enhancing tissue | red |
+| 4 | RC: resection cavity | blue |
 
 ## Repository layout
 
@@ -259,13 +261,13 @@ are not maintained.
 
 ## Documentation
 
-- [docs/HISTORY.md](docs/HISTORY.md) - what was built and when, results, what worked and what did not, corrections
-- [docs/LIMITATIONS.md](docs/LIMITATIONS.md) - what is and is not verified
-- [docs/MODEL.md](docs/MODEL.md) - SwinUNETR architecture and training configuration
-- [docs/TRAINING.md](docs/TRAINING.md) - training and inference
-- [docs/results/RESULTS.md](docs/results/RESULTS.md) - result tables, metric definitions, split audit
-- [docs/VIEWER_AND_PACS.md](docs/VIEWER_AND_PACS.md) - Orthanc, OHIF, the custom viewer and the demo
-- [docs/GCP_DEPLOYMENT.md](docs/GCP_DEPLOYMENT.md) - optional cloud files
+- [docs/HISTORY.md](docs/HISTORY.md): what was built and when, results, what worked and what did not, corrections
+- [docs/LIMITATIONS.md](docs/LIMITATIONS.md): what is and is not verified
+- [docs/MODEL.md](docs/MODEL.md): SwinUNETR architecture and training configuration
+- [docs/TRAINING.md](docs/TRAINING.md): training and inference
+- [docs/results/RESULTS.md](docs/results/RESULTS.md): result tables, metric definitions, split audit
+- [docs/VIEWER_AND_PACS.md](docs/VIEWER_AND_PACS.md): Orthanc, OHIF, the custom viewer and the demo
+- [docs/GCP_DEPLOYMENT.md](docs/GCP_DEPLOYMENT.md): optional cloud files
 
 ## Licence and acknowledgements
 

@@ -5,13 +5,13 @@ states what is and is not known about it.
 
 ## Status
 
-- **Nothing here was used for the reported results.** Both recorded training runs used a
+- Nothing here was used for the reported results. Both recorded training runs used a
   NVIDIA H100 server (see `HISTORY.md`).
-- **Vertex AI and Vizier: no record of a completed run.** No log, job ID or output of a
+- Vertex AI and Vizier: no record of a completed run. No log, job ID or output of a
   Vertex AI custom job or hyperparameter-tuning job exists in the repository.
-- **GCS data loading: no record of a run either.** The code paths exist and are described
+- GCS data loading: no record of a run either. The code paths exist and are described
   below; they were not exercised during release preparation.
-- **Cloud Run serving: cannot be verified from this repository.** Files and notes for a
+- Cloud Run serving: cannot be verified from this repository. Files and notes for a
   Cloud Run deployment of the API, Orthanc and OHIF are on the side branches
   `gcp-deploy`, `gcp-deploy-all`, `list` and `frontend`. Whether and for how long those
   services ran cannot be established from the repository. Service URLs in the old notes
@@ -33,21 +33,21 @@ Treat everything below as a starting point that needs testing, not as a working 
 
 ### Known problems that must be fixed before use
 
-- **The Vertex image is too old for the code.** `deploy/gcp/Dockerfile.vertex` is based on
+- The Vertex image is too old for the code. `deploy/gcp/Dockerfile.vertex` is based on
   `pytorch/pytorch:2.1.0`. `code/requirements.txt` requires MONAI 1.5 or newer, which
   needs torch 2.4.1 or newer. The base image has to be updated and the build tested.
-- **The Vizier config passed flags that never existed.** Until 2026-11-27
+- The Vizier config passed flags that never existed. Until 2026-11-27
   `deploy/gcp/vertex_ai_config.yaml` passed `--feature_size`, `--accumulation_steps` and
   `--early_stopping_patience`, which `code/train.py` never defined, so every trial would
   have been rejected by the argument parser. They were removed; the file now tunes only
   `--learning_rate` and `--batch_size`. The corrected file has not been submitted to
   Vertex AI.
-- **Environment variables are not read by training.** `BRATS_BUCKET`, `GCS_CACHE_DIR`,
+- Environment variables are not read by training. `BRATS_BUCKET`, `GCS_CACHE_DIR`,
   `BRATS_TRAIN_PREFIX` and `BRATS_VAL_PREFIX` appear only in
   `create_gcs_handler_from_env()` in `code/gcs_handle.py`, which nothing calls. Use the
   command-line flags below. The bucket prefixes (`training/`, `validation/`,
   `model_weights/`) are fixed in `TrainingConfig`.
-- **Resuming.** `--resume_from` takes a local path and does not download `gs://` URIs.
+- Resuming. `--resume_from` takes a local path and does not download `gs://` URIs.
   It restores model and optimiser state only; see "Resuming" in `TRAINING.md`.
 
 ### Flags the code accepts

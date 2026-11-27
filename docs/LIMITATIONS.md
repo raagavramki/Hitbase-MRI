@@ -1,40 +1,40 @@
 # Limitations
 
 The explicit record of what this project does not show, as of 2026-11-27. Nothing in this
-repository is validated for clinical decision-making: not the model, not the masks, not
-the DICOM output and not the viewers.
+repository is validated for clinical decision-making. That covers the model, the masks,
+the DICOM output and the viewers.
 
 ## Evaluation
 
-- **No test set.** The only scores are validation Dice values logged during training in
+- No test set. The only scores are validation Dice values logged during training in
   2025. No labelled data was held out, and the official BraTS validation set (188 local
   cases) has no public labels.
-- **Patient leakage.** The 1,621 labelled scans (731 patients) were split at random per
+- Patient leakage. The 1,621 labelled scans (731 patients) were split at random per
   scan into 1,296 for training and 325 for validation. 276 of the 325 validation scans
   (85%) come from patients who also have a scan in training; 49 scans from 38 patients
   are patient-disjoint. The reported Dice is optimistic for unseen patients, and best
   checkpoints and early stopping were selected on this same set.
-- **Crop-based metric.** Dice was computed on one random crop per validation scan
+- Crop-based metric. Dice was computed on one random crop per validation scan
   (128-cubed for data_aug3, 96-cubed for base_run2), never on whole volumes. Per scan it
   is averaged over the labels present in the crop's reference mask, so predicting an
   absent label is not penalised. Random crops add sampling noise from epoch to epoch.
-- **Not the BraTS metrics.** No region-wise (WT / TC / ET) and no lesion-wise scores were
+- Not the BraTS metrics. No region-wise (WT / TC / ET) and no lesion-wise scores were
   computed, so the numbers cannot be compared with challenge results.
-- **No full-volume evaluation.** A single fresh full-volume inference on 2026-11-27 gave
+- No full-volume evaluation. A single fresh full-volume inference on 2026-11-27 gave
   a mean Dice of 0.587 on one training-split case, under a different definition (mean
   over labels present in prediction or ground truth). One case is not a result; it shows
   that a full-volume, patient-level evaluation is needed before any claim about
   segmentation quality.
-- **HD95 is a rough indicator.** It was computed on the crops of the first 8 validation
+- HD95 is a rough indicator. It was computed on the crops of the first 8 validation
   scans every 15 epochs, and the logged value is a mean of cumulative means in which the
   first scan carries about a third of the weight. The six values (7.34, 6.92, 18.59,
   4.55, 2.80, 4.94 mm at epochs 15 to 90) are not monotonic.
-- **Single runs.** One run per configuration, no repeated seeds, no variance estimate.
+- Single runs. One run per configuration, no repeated seeds, no variance estimate.
   Only the data split is seeded. The two full runs differ in augmentation, ROI and
   validation crop size at once, so the difference between them is not attributable to
   one factor.
-- **No baseline.** No reference method such as nnU-Net was trained on the same split.
-- **Post-processing not validated.** The rule that relabels enhancing tissue as NETC when
+- No baseline. No reference method such as nnU-Net was trained on the same split.
+- Post-processing not validated. The rule that relabels enhancing tissue as NETC when
   a prediction has fewer than 200 ET voxels in total was never evaluated on this data.
 
 ## Model and training

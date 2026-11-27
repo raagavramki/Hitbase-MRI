@@ -302,7 +302,7 @@ def main() -> None:
             f"- Indexed labelled scans: {s['indexed']} from {s['patients_total']} patients",
             f"- Split (random per scan, seed {RANDOM_SEED}): {s['train']} train / {s['val']} val",
             f"- Validation scans whose patient also has a scan in training: "
-            f"**{s['val_overlap']} of {s['val']}**",
+            f"{s['val_overlap']} of {s['val']}",
             f"- Validation scans from patients unseen in training: {s['val_clean']}",
             "",
             "The split is random per scan, so follow-up scans of one patient fall on both sides",

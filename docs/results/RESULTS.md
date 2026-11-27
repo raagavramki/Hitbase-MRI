@@ -61,7 +61,7 @@ the same six values in rows 1 to 6 instead of the epochs they belong to.
 
 - Indexed labelled scans: 1621 from 731 patients
 - Split (random per scan, seed 42): 1296 train / 325 val
-- Validation scans whose patient also has a scan in training: **276 of 325**
+- Validation scans whose patient also has a scan in training: 276 of 325
 - Validation scans from patients unseen in training: 49
 
 The split is random per scan, so follow-up scans of one patient fall on both sides

@@ -1,11 +1,11 @@
-# Viewers: Orthanc PACS + OHIF, and the Custom React Viewer
+# Viewers: Orthanc PACS + OHIF, and the custom React viewer
 
 Two independent ways to look at scans and masks:
 
-1. **PACS route.** NIfTI is converted to DICOM MR series plus DICOM SEG, stored in
+1. PACS route. NIfTI is converted to DICOM MR series plus DICOM SEG, stored in
    Orthanc, and viewed in OHIF v3 (2D, MPR and 3D layouts) served by Orthanc's OHIF
    plugin.
-2. **Custom viewer.** A React app reads NIfTI through the FastAPI backend and draws axial
+2. Custom viewer. A React app reads NIfTI through the FastAPI backend and draws axial
    slices with a mask overlay. No DICOM is involved.
 
 Both work without the trained model: they show scans with their ground-truth masks. Model
@@ -85,7 +85,7 @@ own can be uploaded in the custom viewer.
 
 ### Load cases
 
-**Demonstration set.** With the services running:
+Demonstration set. With the services running:
 
 ```bash
 make demo                               # the ten cases in tools/demo_cases.txt
@@ -106,7 +106,7 @@ farthest-point sampling over ground-truth features only (per-class volumes, clas
 presence, tumour centroid), starting from the most typical case. Model output was not
 consulted. They illustrate the viewers and are not an evaluation set.
 
-**Single case.**
+Single case.
 
 ```bash
 make push CASE=BraTS-GLI-00528-101                          # MR + ground truth (+ prediction if present)
@@ -117,7 +117,7 @@ make push CASE=BraTS-GLI-02073-100 MASK=path/to/mask.nii.gz # explicit predicted
 of that case already in Orthanc, uploads, and prints the OHIF link. Nothing is written to
 `data/`.
 
-**Patient picker (BraTS DICOM Console).** `http://localhost:8000/static/index.html`
+Patient picker (BraTS DICOM Console). `http://localhost:8000/static/index.html`
 lists every case folder under the data directories, with a Training / Validation switch
 (training cases have reference labels, the official validation cases do not), a search
 box, and a column showing which masks exist for each case; cases with a prediction are
