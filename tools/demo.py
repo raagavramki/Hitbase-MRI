@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import gc
 import os
 import sys
 
@@ -79,12 +80,15 @@ def run_model(subjects: list[dict[str, str]], checkpoint: str, device_name: str)
     print(f"Running the model on {len(subjects)} case(s), device: {device_name}")
     output_dir = os.path.dirname(PREDICTION_DIR)
     pipeline = BraTSInference(checkpoint_path=checkpoint, device=torch.device(device_name))
-    pipeline.predict_subjects(
-        subjects=subjects,
-        output_dir=output_dir,
-        compute_metrics=True,
-        metrics_csv_path=os.path.join(output_dir, "metrics_last_run.csv"),
-    )
+    # One case per call, releasing cached GPU memory in between: on Apple MPS the cache
+    # otherwise grows with every volume until the machine starts swapping.
+    for subject in subjects:
+        pipeline.predict_subjects(subjects=[subject], output_dir=output_dir)
+        gc.collect()
+        if device_name == "mps":
+            torch.mps.empty_cache()
+        elif device_name == "cuda":
+            torch.cuda.empty_cache()
 
 
 def register_with_viewer(subject: dict[str, str], api: str) -> str:

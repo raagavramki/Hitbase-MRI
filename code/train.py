@@ -274,7 +274,7 @@ class TrainingConfig:
         # ==================== Early Stopping Configuration ====================
         self.use_early_stopping = True  # Enable early stopping to save compute
         self.early_stopping_patience = 25  # Stop if no improvement for N epochs
-        self.early_stopping_min_delta = 1e-4  # Minimum improvement (0.1% Dice)
+        self.early_stopping_min_delta = 1e-4  # Minimum improvement (0.0001 Dice)
 
         # ==================== Checkpointing Configuration ====================
         self.checkpoint_dir = "./checkpoints"
@@ -676,7 +676,7 @@ def main(args):
         )
         print(f"\n✓ Early stopping enabled:")
         print(f"  Patience: {config.early_stopping_patience} epochs")
-        print(f"  Min delta: {config.early_stopping_min_delta} (0.1% Dice improvement)")
+        print(f"  Min delta: {config.early_stopping_min_delta} (Dice improvement)")
         print(f"  This will save significant compute time on H100!")
 
     # ==================== Vertex AI Callback Setup ====================
