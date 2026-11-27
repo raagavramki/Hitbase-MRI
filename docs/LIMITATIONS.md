@@ -53,7 +53,7 @@ the DICOM output and the viewers.
 
 ## Reproducibility
 
-- Trained weights are withheld pending clarification of the BraTS redistribution terms,
+- Trained weights are not distributed (they were trained on CC BY-NC data),
   and no BraTS data is distributed. Reproducing anything requires BraTS 2024 GLI from
   Synapse under its data use agreement, and then yields a new model, not the recorded
   checkpoint.

@@ -525,8 +525,7 @@ prediction is included when `predictions/masks/<case>_seg.nii.gz` exists.
   uninstalled; `WANDB_MODE` is honoured). `code/run.sh` prints the settings it uses and
   fails when training fails. `make report` works on a clone without data, and `make check`
   runs the geometry check with no data.
-- Not published. Trained weights are withheld pending clarification of the BraTS
-  redistribution terms, and no BraTS data is included. Reproducing the results requires
+- Not published. Trained weights are not distributed (they were trained on CC BY-NC data), and no BraTS data is included. Reproducing the results requires
   BraTS 2024 GLI from Synapse under its data use agreement.
 - Removed. About 180 lines of commented-out old functions in `code/inference.py`,
   dead commented blocks in `code/training.py`, `api/test_setup.py`, and three unused

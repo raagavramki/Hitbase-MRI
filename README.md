@@ -18,8 +18,7 @@ DICOM and opens it in OHIF.*
 
 *OHIF with the four MR sequences of one BraTS 2024 case and its reference segmentation
 loaded as DICOM SEG. The panel on the right lists the four classes (NETC, SNFH, ET, RC)
-and toggles each one. Scan from the BraTS 2024 dataset, shown for illustration; see
-"Data and model weights".*
+and toggles each one. Scan data: BraTS 2024 (Synapse syn53708249), CC BY-NC 4.0.*
 
 ## Timeline
 
@@ -173,8 +172,10 @@ repository.
 
 This project uses the BraTS 2024 adult glioma post-treatment dataset
 (BraTS-GLI), obtained through [Synapse](https://www.synapse.org/Synapse:syn53708249)
-under the challenge's data use terms. No scans, masks or images derived from them are
-included in this repository or its history. To obtain the data, create a Synapse account,
+under its post-challenge terms. The data is licensed CC BY-NC 4.0: non-commercial use,
+with attribution. The dataset itself is not included in this repository or its history;
+the one screenshot above that shows scan slices is reproduced under that licence. To
+obtain the data, create a Synapse account,
 register for the BraTS 2024 challenge and accept its terms, then download the BraTS-GLI
 training and validation sets and place them as follows:
 
@@ -184,15 +185,19 @@ data/training_data_additional/<case>/...
 data/validation_data/<case>/<case>-{t1n,t1c,t2w,t2f}.nii.gz      # no labels
 ```
 
-Please cite the dataset authors if you use it: de Verdier et al., *The 2024 Brain Tumor
-Segmentation (BraTS) Challenge: Glioma Segmentation on Post-treatment MRI*
-(arXiv:2405.18368); Baid et al., 2021 (arXiv:2107.02314); Menze et al., *IEEE TMI* 2015;
+Data used in this project were obtained as part of the Brain Tumor Segmentation (BraTS)
+Challenge project through Synapse ID: syn53708249. The citations the terms require are
+de Verdier et al., *The 2024 Brain Tumor Segmentation (BraTS) Challenge: Glioma
+Segmentation on Post-treatment MRI* ([arXiv:2405.18368](https://arxiv.org/abs/2405.18368)),
+and Karargyris et al., *Federated benchmarking of medical artificial intelligence with
+MedPerf*, Nature Machine Intelligence 5:799-810 (2023),
+[doi:10.1038/s42256-023-00652-2](https://doi.org/10.1038/s42256-023-00652-2). Earlier
+BraTS references: Baid et al., 2021 (arXiv:2107.02314); Menze et al., *IEEE TMI* 2015;
 Bakas et al., *Scientific Data* 2017.
 
-Trained checkpoints are withheld until I have clarified whether the
-BraTS terms permit redistributing models trained on the data. If you want to reproduce
-the work or discuss access, contact me through my GitHub profile; anything shared will be
-subject to the applicable data use terms.
+Trained checkpoints are not distributed with this repository. They were trained on
+CC BY-NC data, so any use of them is non-commercial as well. If you want to reproduce
+the work or discuss access for research, contact me through my GitHub profile.
 
 Nothing in the setup below needs the weights. Without them the viewers show scans with
 their reference labels, plus any predicted masks already present under
