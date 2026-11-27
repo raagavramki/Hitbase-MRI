@@ -6,10 +6,12 @@ This module handles prediction on new brain MRI scans:
 - Processing new input data
 - Running sliding window inference
 - Post-processing predictions
-- Saving results in NIfTI format for clinical use
+- Saving results in NIfTI format, on the voxel grid of the input scan
 
 The inference pipeline is optimized for accuracy rather than speed,
 using overlapping sliding windows and test-time augmentation when available.
+
+Research prototype: predictions are not validated for clinical use.
 """
 
 import os
@@ -28,7 +30,34 @@ from data_handling import get_base_transforms
 from models import get_model_for_inference
 from metrics import post_process_predictions
 
-import csv 
+import csv
+
+
+def reorient_to_reference(
+    prediction: np.ndarray,
+    reference: nib.Nifti1Image,
+) -> np.ndarray:
+    """
+    Map a prediction from the model's RAS voxel order back to the reference scan's order.
+
+    Preprocessing reorients every scan to RAS (`Orientationd(axcodes="RAS")`), so the
+    predicted array is in RAS voxel order. BraTS 2024 files are stored in LAS, so writing
+    the array with the reference affine without this step mirrors the mask left-right.
+    The inverse is derived from the reference affine with the same nibabel orientation
+    logic MONAI uses, so it holds for any stored orientation. No resampling is involved.
+
+    Args:
+        prediction: Label array (D, H, W) in RAS voxel order.
+        reference: The scan the prediction belongs to, as stored on disk.
+
+    Returns:
+        The label array in the voxel order of `reference`.
+    """
+    ras = nib.orientations.axcodes2ornt(("R", "A", "S"))
+    stored = nib.orientations.io_orientation(reference.affine)
+    to_stored = nib.orientations.ornt_transform(ras, stored)
+    return nib.orientations.apply_orientation(prediction, to_stored)
+
 
 class BraTSInference:
     """
@@ -88,13 +117,15 @@ class BraTSInference:
         
         This applies the same preprocessing as during training:
         - Loading NIfTI files
-        - Orientation standardization
-        - Resampling to consistent spacing
+        - Orientation standardization (RAS)
         - Intensity normalization
-        
+
+        No resampling is applied: BraTS volumes are already 1 mm isotropic and the
+        transform pipeline is built with `spacing=None`.
+
         Args:
             subject_dict: Dictionary with paths to T1, T1ce, T2, FLAIR scans
-            spacing: Target voxel spacing
+            spacing: Unused; kept for interface compatibility
             
         Returns:
             Preprocessed data dictionary
@@ -163,94 +194,6 @@ class BraTSInference:
         prediction = torch.argmax(outputs, dim=1).cpu().numpy()[0]
         
         return prediction
-    
-    # def predict_subjects(
-    #     self,
-    #     subjects: list[dict[str, str]],
-    #     output_dir: str,
-    #     use_tta: bool = False,
-    #     post_process: bool = True,
-    #     spacing: tuple[float, float, float] = (1.0, 1.0, 1.0),
-    #     save_all: bool = True,
-    #     save_every_k: Optional[int] = None,
-    #     save_first_n: Optional[int] = None,
-    # ):
-    #     """
-    #     Run inference on multiple subjects and save results.
-
-    #     This is the main inference function that:
-    #     1. Processes each subject
-    #     2. Generates predictions
-    #     3. Post-processes results
-    #     4. Saves as NIfTI files (controlled by save parameters)
-
-    #     Args:
-    #         subjects: List of subject dictionaries with MRI paths
-    #         output_dir: Directory to save predictions
-    #         use_tta: Whether to use test-time augmentation
-    #         post_process: Whether to apply post-processing
-    #         spacing: Target voxel spacing for preprocessing
-    #         save_all: If True, save all predictions (default)
-    #         save_every_k: If set, save every k-th prediction (overrides save_all)
-    #         save_first_n: If set, save only first n predictions (overrides others)
-    #     """
-    #     os.makedirs(output_dir, exist_ok=True)
-
-    #     print(f"\nRunning inference on {len(subjects)} subjects...")
-    #     print(f"Output directory: {output_dir}")
-    #     print(f"Test-time augmentation: {'Enabled' if use_tta else 'Disabled'}")
-    #     print(f"Post-processing: {'Enabled' if post_process else 'Disabled'}")
-
-    #     # Determine saving strategy
-    #     if save_first_n is not None:
-    #         print(f"Saving strategy: First {save_first_n} subjects only")
-    #     elif save_every_k is not None:
-    #         print(f"Saving strategy: Every {save_every_k}-th subject")
-    #     elif save_all:
-    #         print("Saving strategy: All subjects")
-    #     else:
-    #         print("Saving strategy: None (inference only, no saving)")
-    #     print()
-
-    #     # Process each subject
-    #     for idx, subject in enumerate(tqdm(subjects, desc="Inference")):
-    #         subject_id = subject.get("subject_id", "unknown")
-
-    #         try:
-    #             # Preprocess
-    #             processed = self.preprocess_subject(subject, spacing=spacing)
-    #             image = processed["image"].unsqueeze(0)  # Add batch dimension
-
-    #             # Predict
-    #             prediction = self.predict_single(image, use_tta=use_tta)
-
-    #             # Post-process
-    #             if post_process:
-    #                 prediction = post_process_predictions(prediction)
-
-    #             # Determine if we should save this prediction
-    #             should_save = False
-    #             if save_first_n is not None:
-    #                 should_save = idx < save_first_n
-    #             elif save_every_k is not None:
-    #                 should_save = (idx % save_every_k) == 0
-    #             elif save_all:
-    #                 should_save = True
-
-    #             # Save as NIfTI if required
-    #             if should_save:
-    #                 self.save_prediction(
-    #                     prediction=prediction,
-    #                     output_dir=output_dir,
-    #                     subject_id=subject_id,
-    #                     reference_path=subject.get("t1"),
-    #                 )
-
-    #         except Exception as e:
-    #             print(f"Error processing {subject_id}: {e}")
-    #             continue
-
-    #     print(f"\n✓ Inference completed. Results saved to: {output_dir}")
     
     def predict_subjects(
         self,
@@ -337,6 +280,14 @@ class BraTSInference:
                 if post_process:
                     prediction = post_process_predictions(prediction)
 
+                # Back to the voxel order of the scan on disk, so the saved mask and
+                # the Dice below are in the same space as the input and its labels.
+                reference_path = subject.get("t1")
+                if reference_path and os.path.exists(reference_path):
+                    prediction = reorient_to_reference(
+                        prediction, nib.load(reference_path)
+                    )
+
                 # Determine if we should save this prediction
                 should_save = False
                 if save_first_n is not None:
@@ -354,7 +305,7 @@ class BraTSInference:
                         prediction=prediction,
                         output_dir=masks_dir,
                         subject_id=subject_id,
-                        reference_path=subject.get("t1"),
+                        reference_path=reference_path,
                     )
 
                 # Optionally compute Dice if seg is available
@@ -410,47 +361,6 @@ class BraTSInference:
         if compute_metrics and metrics_csv_path is not None:
             print(f"✓ Metrics CSV saved to: {metrics_csv_path}")
 
-    # def save_prediction(
-    #     self,
-    #     prediction: np.ndarray,
-    #     output_dir: str,
-    #     subject_id: str,
-    #     reference_path: Optional[str] = None,
-    # ):
-    #     """
-    #     Save prediction as NIfTI file.
-        
-    #     NIfTI is the standard format for medical imaging because:
-    #     - It stores both image data and spatial metadata (affine transformation)
-    #     - It's compatible with medical image viewers and PACS systems
-    #     - It preserves coordinate system information
-        
-    #     Args:
-    #         prediction: Segmentation prediction (D, H, W)
-    #         output_dir: Directory to save to
-    #         subject_id: Subject identifier for filename
-    #         reference_path: Optional path to reference NIfTI for copying header
-    #     """
-    #     # Load reference NIfTI to get correct affine transformation and header
-    #     if reference_path and os.path.exists(reference_path):
-    #         reference_nifti = nib.load(reference_path)
-    #         affine = reference_nifti.affine
-    #         header = reference_nifti.header.copy()
-    #     else:
-    #         # Use identity affine if no reference available
-    #         affine = np.eye(4)
-    #         header = None
-        
-    #     # Create NIfTI image
-    #     pred_nifti = nib.Nifti1Image(
-    #         prediction.astype(np.uint8),
-    #         affine=affine,
-    #         header=header,
-    #     )
-        
-    #     # Save
-    #     output_path = os.path.join(output_dir, f"{subject_id}_seg.nii.gz")
-    #     nib.save(pred_nifti, output_path)
     def save_prediction(
         self,
         prediction: np.ndarray,
@@ -462,19 +372,30 @@ class BraTSInference:
         Save prediction as NIfTI file and return the file path.
 
         Args:
-            prediction: Segmentation prediction (D, H, W)
+            prediction: Segmentation prediction (D, H, W), already in the voxel order
+                of the reference scan (see `reorient_to_reference`)
             output_dir: Directory to save to (e.g., masks subfolder)
             subject_id: Subject identifier for filename
             reference_path: Optional path to reference NIfTI for copying header
 
         Returns:
             Full path to the saved NIfTI file.
+
+        Raises:
+            ValueError: If the prediction does not have the shape of the reference scan,
+                in which case the reference affine would not describe it.
         """
         # Load reference NIfTI to get correct affine transformation and header
         if reference_path and os.path.exists(reference_path):
             reference_nifti = nib.load(reference_path)
+            if prediction.shape != reference_nifti.shape[:3]:
+                raise ValueError(
+                    f"Prediction shape {prediction.shape} does not match reference "
+                    f"{reference_nifti.shape[:3]} for {subject_id}"
+                )
             affine = reference_nifti.affine
             header = reference_nifti.header.copy()
+            header.set_data_dtype(np.uint8)
         else:
             # Use identity affine if no reference available
             affine = np.eye(4)
@@ -532,58 +453,6 @@ def compute_multiclass_dice(
         return float("nan")
 
     return float(np.mean(dices))
-
-# def run_inference_from_checkpoint(
-#     checkpoint_path: str,
-#     data_dir: str,
-#     output_dir: str,
-#     device: Optional[torch.device] = None,
-#     use_tta: bool = False,
-#     batch_mode: bool = True,
-# ):
-#     """
-#     Convenience function to run inference from a checkpoint.
-    
-#     This is the simplest way to run inference:
-#     1. Point to a trained model checkpoint
-#     2. Point to a directory with test data
-#     3. Specify where to save results
-    
-#     Args:
-#         checkpoint_path: Path to trained model
-#         data_dir: Directory containing test subjects
-#         output_dir: Where to save predictions
-#         device: Device for inference (auto-detected if None)
-#         use_tta: Whether to use test-time augmentation
-#         batch_mode: Whether to process all subjects or single subject
-#     """
-#     # Auto-detect device
-#     if device is None:
-#         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    
-#     print(f"Using device: {device}")
-    
-#     # Create inference pipeline
-#     inference = BraTSInference(
-#         checkpoint_path=checkpoint_path,
-#         device=device,
-#     )
-    
-#     # Find test subjects
-#     from data_handling import index_subjects
-#     subjects = index_subjects(data_dir, require_seg=False)
-#     test_subjects = subjects.to_dict('records')
-    
-#     if not test_subjects:
-#         print(f"No subjects found in {data_dir}")
-#         return
-    
-#     # Run inference
-#     inference.predict_subjects(
-#         subjects=test_subjects,
-#         output_dir=output_dir,
-#         use_tta=use_tta,
-#     )
 
 def run_inference_from_checkpoint(
     checkpoint_path: str,
