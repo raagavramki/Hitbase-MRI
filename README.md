@@ -14,11 +14,12 @@ must not be used for diagnosis or treatment.
 *Patient console: every local case with its available masks. Selecting one converts it to
 DICOM and opens it in OHIF.*
 
-![OHIF viewer showing an axial slice with the ground-truth segmentation overlaid](docs/img/ohif_segmentation.png)
+![OHIF viewer with the four MR sequences of one case, the segmentation overlaid on each, and the segment list in the side panel](docs/img/ohif_segmentation.png)
 
-*OHIF with the reference segmentation of one BraTS 2024 case overlaid as DICOM SEG
-(yellow: SNFH, red: enhancing tissue). Scan from the BraTS 2024 dataset, shown for
-illustration; see "Data and model weights".*
+*OHIF with the four MR sequences of one BraTS 2024 case and its reference segmentation
+loaded as DICOM SEG. The panel on the right lists the four classes (NETC, SNFH, ET, RC)
+and toggles each one. Scan from the BraTS 2024 dataset, shown for illustration; see
+"Data and model weights".*
 
 ## Timeline
 
