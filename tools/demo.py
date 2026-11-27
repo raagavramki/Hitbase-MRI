@@ -2,20 +2,21 @@
 
 For each case ID in tools/demo_cases.txt (or --cases FILE) this script
 
-1. runs the trained model if a checkpoint is available and the case has no prediction
-   yet, writing `predictions/masks/<case>_seg.nii.gz`, and
+1. only if --checkpoint is given: runs the trained model on cases that have no
+   prediction yet, writing `predictions/masks/<case>_seg.nii.gz` (GPU machine),
 2. converts the case to DICOM and uploads it to Orthanc: four MR series, the
    ground-truth mask and, if present, the model prediction as a separately labelled
    DICOM SEG series, and
 3. registers the case with the custom React viewer (four MR volumes and the
    ground-truth mask) if the API is running and does not have it yet.
 
-Without a checkpoint, step 1 is skipped and the cases are loaded with ground truth only.
-The BraTS scans must be under data/ (see the README); nothing is downloaded.
+By default no model is run: cases are loaded with their ground truth and with whatever
+prediction already exists under predictions/masks/. The BraTS scans must be under data/
+(see the README); nothing is downloaded.
 
 Usage (from the repo root, with the PACS running: `make start`):
     python tools/demo.py
-    python tools/demo.py --checkpoint path/to/best_model.pth --device cpu
+    python tools/demo.py --checkpoint path/to/best_model.pth --device cuda
 """
 
 from __future__ import annotations
@@ -36,7 +37,6 @@ from orthanc_client import OrthancClient  # noqa: E402
 from push_to_pacs import DATA_DIRS, PREDICTION_DIR, push_case  # noqa: E402
 
 DEFAULT_CASES = os.path.join(REPO, "tools", "demo_cases.txt")
-DEFAULT_CHECKPOINT = os.path.join(REPO, "code", "checkpoints", "data_aug3", "best_model.pth")
 
 
 def read_cases(path: str) -> list[str]:
@@ -122,7 +122,7 @@ def register_with_viewer(subject: dict[str, str], api: str) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--cases", default=DEFAULT_CASES, help="text file with one case ID per line")
-    parser.add_argument("--checkpoint", default=DEFAULT_CHECKPOINT, help="trained model weights")
+    parser.add_argument("--checkpoint", help="trained model weights; without it no model is run")
     parser.add_argument("--device", default="auto", help="auto, cuda, mps or cpu")
     parser.add_argument("--orthanc", default="http://localhost:8042")
     parser.add_argument("--api", default="http://localhost:8000", help="custom viewer API")
@@ -141,11 +141,13 @@ def main() -> None:
 
     missing = [s for case_id, s in subjects.items()
                if not os.path.isfile(os.path.join(PREDICTION_DIR, f"{case_id}_seg.nii.gz"))]
-    if missing and os.path.isfile(args.checkpoint):
+    if missing and args.checkpoint:
+        if not os.path.isfile(args.checkpoint):
+            sys.exit(f"Checkpoint not found: {args.checkpoint}")
         run_model(missing, args.checkpoint, args.device)
     elif missing:
-        print(f"No checkpoint at {args.checkpoint}: {len(missing)} case(s) will be loaded "
-              "with ground truth only.")
+        print(f"{len(missing)} case(s) have no prediction and will be loaded without one "
+              "(no model is run unless --checkpoint is given).")
 
     if args.no_push:
         return
