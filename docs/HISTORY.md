@@ -46,7 +46,7 @@ them.
 
 - Removed from every commit: BraTS-derived files (NIfTI scans and masks, converted DICOM),
   model weights, `node_modules` and build output, notebook cell outputs (they embedded
-  scan images), a company logo image, a cloud quota dump and a zip archive of code.
+  scan images), a cloud quota dump and a zip archive of code.
 - Redacted: a cloud project number in URLs (now `PROJECT_NUMBER`) and a local Windows user
   path.
 - Three commits that only touched removed files are now empty (`4313bcf`, `8b39a40`,

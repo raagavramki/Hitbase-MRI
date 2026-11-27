@@ -9,6 +9,17 @@ smaller React + FastAPI viewer shows scans and masks directly from NIfTI.
 This is a research prototype. It has not been validated for clinical decision-making and
 must not be used for diagnosis or treatment.
 
+![Patient console listing the local BraTS cases, with mask availability per case](docs/img/console.png)
+
+*Patient console: every local case with its available masks. Selecting one converts it to
+DICOM and opens it in OHIF.*
+
+![OHIF viewer showing an axial slice with the ground-truth segmentation overlaid](docs/img/ohif_segmentation.png)
+
+*OHIF with the reference segmentation of one BraTS 2024 case overlaid as DICOM SEG
+(yellow: SNFH, red: enhancing tissue). Scan from the BraTS 2024 dataset, shown for
+illustration; see "Data and model weights".*
+
 ## Timeline
 
 | When | What |
